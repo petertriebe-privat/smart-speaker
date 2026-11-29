@@ -49,6 +49,15 @@ func (a *Account) Enabled() bool { return a.Configured() || a.renewable() }
 
 // expiredError: the text for the model when the account's login is gone.
 func (a *Account) expiredError() error {
+	if a.agentic && a.renewable() {
+		return errors.New("Error: the assistant's Google agent login (Google's MCP servers) has expired. The assistant sends " +
+			"the admin a link to log in again (Telegram); it works again once it has used it. Tell the user so; there is " +
+			"nothing else to do.")
+	}
+	if a.agentic {
+		return errors.New("Error: the assistant's Google agent login (Google's MCP servers) has expired or was revoked; the " +
+			"admin has to log in again (tools/google_auth.py --mcp, then deploy the secrets to the Echo).")
+	}
 	if a.renewable() {
 		return errors.New("Error: the Google login has expired. The assistant sends the admin a link to log in again " +
 			"(Telegram); Google works again once it has used it. Tell the user so; there is nothing else to do.")

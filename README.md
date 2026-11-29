@@ -173,6 +173,12 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   Sheets tables, Drive files.
 - One Google login for every device: the main Echo renews it by a link to the admin, the other
   Echos, the sticks and a member M5 take it from there (the M5 when its own is refused).
+- Google's hosted Workspace MCP servers *(Echo, Fire TV, phone)*: with a second, agentic OAuth
+  client, calendar, to-dos, Sheets values, Gmail search, reading and sorting and the contact
+  search go through Google's MCP servers (required for AI agents from 2027-02-01); birthdays,
+  saving contacts, deletes and the Drive folder stay on the first client; without the agent
+  login everything stays on REST until then. Google's MCP servers can also be connected as MCP
+  servers of their own, with the same login.
 - Maps: places with opening hours and phone numbers, travel times by car, transit and bike;
   weather, warnings, pollen, air quality; monthly request limits.
 - Web search; Gemini for video summaries.

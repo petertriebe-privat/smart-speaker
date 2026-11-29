@@ -25,7 +25,14 @@ const (
 
 func sheetLink(id string) string { return "https://docs.google.com/spreadsheets/d/" + id }
 
+// sheets: one call of the values API ("<id>/values/<range>[:append]?..."), over Google's Sheets
+// MCP server when the agentic client is logged in (sheets_mcp.go).
 func (a *Account) sheets(method, path string, in, out any) error {
+	if ws, err := a.workspace(); err != nil {
+		return err
+	} else if ws != nil {
+		return mcpSheets(ws, method, path, in, out)
+	}
 	ctx, cancel := callContext()
 	defer cancel()
 	if method == "GET" {

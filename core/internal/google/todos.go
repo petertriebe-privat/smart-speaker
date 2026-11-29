@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"echo-assistant/internal/textutil"
 	"echo-assistant/internal/tools"
@@ -107,6 +108,11 @@ func splitTaskID(id string) (list, task string, ok bool) {
 func (a *Account) listTodos(args map[string]any, _ tools.Context) string {
 	name := tools.String(args, "list")
 	done := tools.Bool(args, "include_done", false)
+	if ws, err := a.workspace(); err != nil {
+		return err.Error()
+	} else if ws != nil {
+		return a.mcpListTodos(ws, name, done)
+	}
 	var selected []taskList
 	if name != "" {
 		list, err := a.findList(name, false)
@@ -156,6 +162,15 @@ func (a *Account) addTodo(args map[string]any, _ tools.Context) string {
 	if title == "" {
 		return "Error: title missing"
 	}
+	if ws, err := a.workspace(); err != nil {
+		return err.Error()
+	} else if ws != nil {
+		listName, title, notes, due := todoArgs(args)
+		if due != "" && dueValue(due) == "" {
+			return "Error: due as YYYY-MM-DD"
+		}
+		return a.mcpAddTodo(ws, listName, title, notes, due)
+	}
 	listName, _ := argString(args, "list")
 	list, err := a.findList(listName, true)
 	if err != nil {
@@ -182,6 +197,16 @@ func (a *Account) addTodo(args map[string]any, _ tools.Context) string {
 func (a *Account) changeTodo(args map[string]any, _ tools.Context) string {
 	a.refreshAgenda() // the agenda of the next conversation shows the change
 	id, _ := argString(args, "id")
+	ws, err := a.workspace()
+	if viaMCP(id) {
+		if ws == nil {
+			return "Error: this id is from Google's MCP server, which is not set up now: call list_todos again"
+		}
+		return a.mcpChangeTodo(ws, id, args)
+	}
+	if err != nil || (ws != nil && !restAllowed(time.Now())) { // an id from the REST time, REST no longer allowed
+		return "Error: this id is from before the switch to Google's MCP server: call list_todos again"
+	}
 	listID, taskID, ok := splitTaskID(id)
 	if !ok {
 		return "Error: id as in list_todos (list/task)"
@@ -229,7 +254,7 @@ func (a *Account) changeTodo(args map[string]any, _ tools.Context) string {
 		return "Error: action is complete, reopen, edit or delete"
 	}
 	var answer map[string]any
-	err := a.tasks("PATCH", path, change, &answer)
+	err = a.tasks("PATCH", path, change, &answer)
 	if StatusOf(err) == 404 {
 		return "Error: no such task (call list_todos first)"
 	}
@@ -264,6 +289,11 @@ func (a *Account) DueTodos(lastDay string) ([]Todo, error) {
 	dueMax := dueValue(lastDay)
 	if dueMax == "" {
 		return nil, fmt.Errorf("Error: lastDay as YYYY-MM-DD")
+	}
+	if ws, err := a.workspace(); err != nil {
+		return nil, err
+	} else if ws != nil {
+		return a.mcpDueTodos(ws, lastDay)
 	}
 	all, err := a.taskLists()
 	if err != nil {
@@ -302,6 +332,11 @@ func (a *Account) DueTodos(lastDay string) ([]Todo, error) {
 // AllOpenTodos: the open to-dos of every list except skip (The assistant's own), dated or not, for
 // matching mails against them (#71). Blocks for seconds (one request per list).
 func (a *Account) AllOpenTodos(skip string) ([]Todo, error) {
+	if ws, err := a.workspace(); err != nil {
+		return nil, err
+	} else if ws != nil {
+		return a.mcpAllOpenTodos(ws, skip)
+	}
 	all, err := a.taskLists()
 	if err != nil {
 		return nil, err
@@ -327,6 +362,24 @@ func (a *Account) AllOpenTodos(skip string) ([]Todo, error) {
 // AddOwnTodo: a to-do in the list named list (made when missing): The assistant's own list of what it
 // inferred (#71). Returns its id "<list>/<task>".
 func (a *Account) AddOwnTodo(list, title, due, notes string) (string, error) {
+	if ws, err := a.workspace(); err != nil {
+		return "", err
+	} else if ws != nil {
+		l, err := a.mcpFindList(ws, list, true)
+		if err != nil {
+			return "", err
+		}
+		day := ""
+		if dueValue(sub(due, 0, 10)) != "" {
+			day = sub(due, 0, 10)
+		}
+		answer, err := mcpCreateTask(ws, l.ID, title, notes, day)
+		if err != nil {
+			return "", err
+		}
+		a.refreshAgenda()
+		return mcpTodoID(l.ID, digS(answer, "id")), nil
+	}
 	l, err := a.findList(list, true)
 	if err != nil {
 		return "", err
@@ -345,6 +398,25 @@ func (a *Account) AddOwnTodo(list, title, due, notes string) (string, error) {
 
 // CompleteTodo ticks a to-do off ("<list>/<task>"); one deleted meanwhile counts as done.
 func (a *Account) CompleteTodo(id string) error {
+	if viaMCP(id) {
+		ws, _ := a.workspace()
+		if ws == nil {
+			return fmt.Errorf("Error: Google's MCP server is not set up for the to-do %s", id)
+		}
+		_, taskID, ok := splitTaskID(strings.TrimPrefix(id, mcpTodoPrefix))
+		if !ok {
+			return fmt.Errorf("bad task id %s", id)
+		}
+		_, err := ws.mcpCall("tasks", "complete_task", map[string]any{"taskId": taskID})
+		if err != nil && strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return nil // deleted meanwhile
+		}
+		if err == nil {
+			a.refreshAgenda()
+		}
+		return err
+	}
+	// An id from the REST time: over REST (the REST client), as a background job (affairs).
 	listID, taskID, ok := splitTaskID(id)
 	if !ok {
 		return fmt.Errorf("bad task id %s", id)
@@ -362,6 +434,11 @@ func (a *Account) CompleteTodo(id string) error {
 // OpenTodos: the ids of the open to-dos of the list named list (nil, nil if there is none), so
 // what the user ticked off or deleted in the app can be told apart.
 func (a *Account) OpenTodos(list string) (map[string]bool, error) {
+	if ws, err := a.workspace(); err != nil {
+		return nil, err
+	} else if ws != nil {
+		return a.mcpOpenTodos(ws, list)
+	}
 	l, err := a.findList(list, false)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), "Error: no list") {

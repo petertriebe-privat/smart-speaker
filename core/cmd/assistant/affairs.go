@@ -152,7 +152,8 @@ func (d *device) syncOwnTodos() {
 			continue
 		}
 		for ref, id := range own {
-			if !open[ref] {
+			// a to-do made before the switch to Google's MCP server has an id of the other API (#34)
+			if !open[ref] && s.google.TodoRefCurrent(ref) {
 				s.affairs.Update("", id, affairs.Changes{State: "done", Reason: "in Google Tasks abgehakt"}, "task")
 			}
 		}

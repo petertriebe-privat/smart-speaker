@@ -83,6 +83,18 @@ func (a *Account) findContact(args map[string]any, _ tools.Context) string {
 	if query == "" {
 		return "Error: name missing"
 	}
+	if ws, err := a.workspace(); err != nil {
+		return err.Error()
+	} else if ws != nil {
+		text, err := mcpFindContact(ws, query)
+		if err == nil {
+			return text
+		}
+		if !restAllowed(time.Now()) {
+			return err.Error()
+		}
+		log.Printf("[Google] contact search over MCP failed, REST instead: %v", err) // its schema is unverified
+	}
 	ctx, cancel := callContext()
 	defer cancel()
 	// searchContacts needs a warm-up request with an empty query to fill its cache.
@@ -344,12 +356,21 @@ func (a *Account) Run(ctx context.Context) {
 	if !a.Enabled() {
 		return
 	}
+	a.syncAgent()
+	if a.agent != nil && !a.agent.hasLogin() && a.agent.renewable() {
+		a.agent.mu.Lock()
+		a.agent.LoginNeeded = true // the first link for the agentic client (workspace.go)
+		a.agent.mu.Unlock()
+	}
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	for {
 		a.refreshDirectory()
 		if a.renewable() {
 			a.loginWork()
+		}
+		if a.agent != nil && a.agent.renewable() {
+			a.agent.loginWork()
 		}
 		select {
 		case <-ctx.Done():

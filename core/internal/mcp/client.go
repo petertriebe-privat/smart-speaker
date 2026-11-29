@@ -34,6 +34,10 @@ type Client struct {
 	// request is sent anyway and the initialize error is reported only if it fails too.
 	Lenient bool
 	Header  string // header carrying Token, "" = "Authorization: Bearer <token>"
+	// TokenSource, when set, gives the bearer token for every request instead of Token (an OAuth
+	// access token that expires, e.g. Google's hosted Workspace MCP servers). renew: the server
+	// refused the last one (HTTP 401), fetch a new one. A 401 is retried once with a new token.
+	TokenSource func(ctx context.Context, renew bool) (string, error)
 	// MaxReply caps the bytes read of one answer (0 = 4 MiB); a longer one is an error.
 	MaxReply int64
 	http     *http.Client
@@ -121,6 +125,17 @@ func (c *Client) initialize(ctx context.Context) error {
 }
 
 func (c *Client) post(ctx context.Context, method string, params any, expectReply bool) (json.RawMessage, error) {
+	result, err := c.postOnce(ctx, method, params, expectReply, false)
+	if errors.Is(err, errUnauthorized) && c.TokenSource != nil {
+		result, err = c.postOnce(ctx, method, params, expectReply, true)
+	}
+	return result, err
+}
+
+// errUnauthorized: HTTP 401, the bearer token was refused.
+var errUnauthorized = errors.New("HTTP 401")
+
+func (c *Client) postOnce(ctx context.Context, method string, params any, expectReply, renew bool) (json.RawMessage, error) {
 	body := map[string]any{"jsonrpc": "2.0", "method": method}
 	if params != nil {
 		body["params"] = params
@@ -133,11 +148,17 @@ func (c *Client) post(ctx context.Context, method string, params any, expectRepl
 	if err != nil {
 		return nil, err
 	}
-	if c.Token != "" {
+	token := c.Token
+	if c.TokenSource != nil {
+		if token, err = c.TokenSource(ctx, renew); err != nil {
+			return nil, err
+		}
+	}
+	if token != "" {
 		if c.Header != "" {
-			req.Header.Set(c.Header, c.Token)
+			req.Header.Set(c.Header, token)
 		} else {
-			req.Header.Set("Authorization", "Bearer "+c.Token)
+			req.Header.Set("Authorization", "Bearer "+token)
 		}
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -159,6 +180,10 @@ func (c *Client) post(ctx context.Context, method string, params any, expectRepl
 		c.mu.Lock()
 		c.session = id
 		c.mu.Unlock()
+	}
+	if resp.StatusCode == 401 && c.TokenSource != nil && !renew {
+		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return nil, errUnauthorized
 	}
 	if !expectReply {
 		io.Copy(io.Discard, resp.Body)
@@ -244,28 +269,50 @@ func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
 	return all, nil
 }
 
-// CallTool: tools/call; the text parts of the result, or an error text from the server.
-func (c *Client) CallTool(ctx context.Context, name string, arguments map[string]any) (string, error) {
+// Result is what tools/call returned: the text parts, the structured content (nil if none) and
+// whether the server reported an error.
+type Result struct {
+	Text       string
+	Structured json.RawMessage
+	IsError    bool
+}
+
+// CallToolResult: tools/call with the whole result.
+func (c *Client) CallToolResult(ctx context.Context, name string, arguments map[string]any) (Result, error) {
 	result, err := c.Call(ctx, "tools/call", map[string]any{"name": name, "arguments": arguments})
 	if err != nil {
-		return "", err
+		return Result{}, err
 	}
 	var out struct {
 		Content []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
-		IsError bool `json:"isError"`
+		Structured json.RawMessage `json:"structuredContent"`
+		IsError    bool            `json:"isError"`
 	}
 	if err := json.Unmarshal(result, &out); err != nil {
-		return "", err
+		return Result{}, err
 	}
 	var b strings.Builder
 	for _, part := range out.Content {
 		b.WriteString(part.Text)
 	}
-	if out.IsError {
-		return "", errors.New(b.String())
+	r := Result{Text: b.String(), IsError: out.IsError}
+	if len(out.Structured) > 0 && string(out.Structured) != "null" {
+		r.Structured = out.Structured
 	}
-	return b.String(), nil
+	return r, nil
+}
+
+// CallTool: tools/call; the text parts of the result, or an error text from the server.
+func (c *Client) CallTool(ctx context.Context, name string, arguments map[string]any) (string, error) {
+	r, err := c.CallToolResult(ctx, name, arguments)
+	if err != nil {
+		return "", err
+	}
+	if r.IsError {
+		return "", errors.New(r.Text)
+	}
+	return r.Text, nil
 }

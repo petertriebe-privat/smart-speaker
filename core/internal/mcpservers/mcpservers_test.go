@@ -43,7 +43,7 @@ func TestParseConfig(t *testing.T) {
 	if len(list) != 2 {
 		t.Fatalf("got %d entries", len(list))
 	}
-	if newServer(list[0]).private || !newServer(list[1]).private {
+	if (&Service{}).newServer(list[0]).private || !(&Service{}).newServer(list[1]).private {
 		t.Error("private flag: explicit false must stay false, missing must be true")
 	}
 	if parseConfig([]byte("nonsense")) != nil {
