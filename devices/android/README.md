@@ -1,4 +1,4 @@
-# Jarvis on Android (Fire TV app, phone app, shared library)
+# Jarvis on Android (Fire TV app, phone app, watch app, shared library)
 
 The Android apps of Jarvis (#108, #75), one Gradle build:
 
@@ -7,6 +7,7 @@ The Android apps of Jarvis (#108, #75), one Gradle build:
 | `shared/` | Library: the HUD renderer and the 3D hologram (assets), the overlay window, the full screen with its native video and web layers, the audio bridge and the runner for the Jarvis core |
 | `firetv/` | The Fire TV app: the screen of every Jarvis device, and with `--core` a Jarvis of its own |
 | `phone/` | The phone app (#75): a Jarvis of its own with the HUD upright and Jarvis' button ([below](#the-phone-app)) |
+| `wear/` | The watch app (Wear OS): a remote of the phone app, a tile and a complication that start and end a conversation ([below](#the-watch-app)) |
 
 The Fire TV app does two things:
 
@@ -152,6 +153,56 @@ without the landline's (`SIP_*`: the phone does not ring for the FritzBox; the a
 broker from them too, no password on an `am start` line: adbd writes those into the phone's log),
 gives the screen's name and starts the service (`SetupActivity`, in front: a microphone service may
 start only then, Android 14). After a restart of the phone open Jarvis once.
+
+## The watch app
+
+A Wear OS app (Wear OS 3 and later; made for a Galaxy Watch with Wear OS 4/5) as a **remote of
+the phone app**: the watch runs no core. A tap starts a conversation at once, as the phone's
+button or Android Auto's "Sprechen" do; a tap again ends it (no push to talk). The phone's Jarvis
+is the brain and decides where the conversation is heard.
+
+| Part | Module, file | Task |
+|---|---|---|
+| Tile | wear: `JarvisTile.java` | The avatar in the style of the phone's button (`talkButton` in `jarvis.js`): a ring, two orbits turning and a breathing core in the state's colour (amber at rest, turquoise listening, purple thinking, pale turquoise speaking), the name and a hint. Animated by the tile renderer itself: ProtoLayout's dynamic values (`DynamicFloat.animate` on the arcs' anchor angles, `DynamicColor.animate` on the core, repeated forever), so the app draws no frames; on renderers with schema 1.400 the core also swells (`Transformation`). A tap launches `TalkActivity` (tiles allow no other action than launching an activity or reloading) |
+| Complication | wear: `TalkComplication.java` | The orb (or the name's initial) for the watch face: short text, monochrome or small image; its tap is the tile's |
+| Conversation | wear: `TalkActivity.java`, `AvatarView.java` | Opened by the tile, the complication or the app's icon: ticks, sends `start`, shows the avatar animated (ring, orbits, waves while it listens, the core swelling with the voice) with the state and the words; a tap on it, the tile or the complication ends it (`end`) and closes. When the conversation is over the last answer stays 5 s. The screen stays on meanwhile |
+| Link | wear: `Phone.java`, `PhoneListener.java`, `Assistant.java`; phone: `watch/WatchListener.java`, `watch/WatchLink.java` | The Wearable Data Layer. Messages: `/jarvis/start`, `/jarvis/end` from the watch; `/jarvis/state` from the phone (`{"state", "route", "name", "user", "jarvis", "error"}`: each change of state, the words at most every 0.8 s, only while a conversation the watch started runs). The phone maps them onto `AudioBridge.talk` / `end`, the same entry points as its button and the car's |
+| Where it is heard | phone: `WatchLink.start` | In this order: **car** (Android Auto connected: the car's microphone and speakers, as "Sprechen"), **headset** (earbuds or a headset on the phone, `AudioBridge.headsetBesides`: the call path as before; the watch itself is left out, it may offer itself as a Bluetooth headset for calls), else **watch** |
+| Audio on the watch | wear: `WatchAudio.java`; phone: `WatchLink` (`AudioBridge.Remote`); shared: `AudioBridge.setRemote`, `heardRemote` | A Data Layer channel the phone opens (`/jarvis/audio`). Watch to phone: its microphone (`VOICE_COMMUNICATION`, communication mode: the watch's own echo cancellation), 16 kHz s16le mono in 20 ms frames, which the bridge gives the core instead of the phone's microphone (that stays closed). Phone to watch: frames `[type][length, 2 bytes][payload]`, `A` Jarvis' voice resampled to 16 kHz mono, `F` interrupted (drop what is queued). Music stays on the phone. The phone's echo gate also holds for the watch, 0.6 s longer (the channel's and the watch's buffers) |
+
+The Data Layer connects only apps with **the same package name and signing key**: the watch app's
+`applicationId` is the phone app's (`dev.jarvis.phone`, its namespace `dev.jarvis.wear`), and both
+debug builds are signed with the building computer's `~/.android/debug.keystore`. Build and
+install both from the same computer (a phone app built elsewhere, e.g. by CI, does not talk to
+this watch app). The Fire TV app does not get the Wear dependency (only `phone/` and `wear/` have
+`play-services-wearable`).
+
+Install (the phone app first, `install_phone.sh`):
+
+```sh
+devices/android/tools/install_wear.sh <watch address:port> [--pair <address:port> <code>]
+```
+
+On the watch: Settings > About watch > Software, tap the software version seven times; Developer
+options: ADB debugging and Wireless debugging on, the watch on the PC's Wi-Fi. Wireless debugging
+shows the address to connect to; "Pair new device" the address and code for `--pair` (once per
+computer). The script builds the debug APK, installs it and grants the microphone. Then add the
+tile (swipe to the tiles, long press, +, "Assistent") or the complication (long press the watch
+face, Customize). Test: tap the tile; the phone's log (`adb logcat -s JarvisScreen`) says
+`watch: a conversation, heard on the watch` (or in the car, on the headset), the watch's
+`adb logcat -s JarvisWatch`.
+
+Limits met:
+
+- Tiles take no tap of their own: a click can only launch an activity or reload the tile, so
+  the tap opens `TalkActivity`, which acts at once.
+- The tile's animation runs in the renderer while the tile is visible; the system may stop
+  animations (battery saver, ambient). Scale and opacity need schema 1.400, so the tile asks the
+  renderer's version and uses them only there; the turning arcs and the colour work from 1.200.
+- The tile shows the state of the last update; the system may hold `requestUpdate` back, so the
+  live state is the activity's.
+- The phone's service must run (it starts at boot): Android lets a background service start no
+  foreground service, so a watch's start with the service off says "einmal auf dem Handy öffnen".
 
 ## Findings
 
