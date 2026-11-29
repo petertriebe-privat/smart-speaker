@@ -554,21 +554,24 @@ func (m *Memory) applyDream(d dreamResult, times map[string]bool) string {
 }
 
 // dreamDue: a dream is requested, or it is DREAM_HOUR and none ran today. Only between
-// conversations (SetIdle), not within 15 minutes of a failed one.
-func (m *Memory) dreamDue() bool {
+// conversations (SetIdle), not within 15 minutes of a failed one. At night only on the primary:
+// a secondary consolidates no conversations, its memory is a stale copy that a takeover replaces
+// with the primary's mirror (failover.go), so its dream only removed facts from that copy.
+func (m *Memory) dreamDue() bool { return m.dreamDueAt(time.Now()) }
+
+func (m *Memory) dreamDueAt(now time.Time) bool {
 	m.mu.Lock() // never taken while dreamMu is held (dream() takes them the other way round)
 	idle, raw := m.idle, m.core.Other["dream"]
 	m.mu.Unlock()
 	dreamMu.Lock()
 	defer dreamMu.Unlock()
-	if !idle || time.Now().Before(dreamRetryAt) {
+	if !idle || now.Before(dreamRetryAt) {
 		return false
 	}
 	if dreamRequested.Load() {
 		return true
 	}
-	now := time.Now()
-	if now.Year() < 2024 || now.Hour() != prompts.Int("DREAM_HOUR", 3) {
+	if !m.archiveWritable() || now.Year() < 2024 || now.Hour() != prompts.Int("DREAM_HOUR", 3) {
 		return false
 	}
 	if dreamLastDay < 0 {
