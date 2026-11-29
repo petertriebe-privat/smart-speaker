@@ -20,6 +20,7 @@ import androidx.car.app.connection.CarConnection;
 
 import dev.jarvis.phone.car.CarLog;
 import dev.jarvis.phone.car.CarState;
+import dev.jarvis.phone.watch.WatchLink;
 import dev.jarvis.shared.FullscreenActivity;
 import dev.jarvis.shared.Hud;
 
@@ -52,10 +53,17 @@ public class PhoneService extends Service implements MqttCallbackExtended {
     private Config cfg;
     private MqttAsyncClient mqtt;
     private PhoneCore core;
+    private static volatile boolean running;
+
+    // running: the service is up (the watch's start starts it otherwise, watch/WatchLink).
+    public static boolean running() {
+        return running;
+    }
 
     @Override
     public void onCreate() {
         super.onCreate();
+        running = true;
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("jarvis", "Jarvis", NotificationManager.IMPORTANCE_MIN));
         nm.createNotificationChannel(new NotificationChannel(Notices.CHANNEL, "Jarvis' Nachrichten",
@@ -114,6 +122,7 @@ public class PhoneService extends Service implements MqttCallbackExtended {
 
     @Override
     public void onDestroy() {
+        running = false;
         main.removeCallbacksAndMessages(null);
         if (core != null) core.stop();
         if (mqtt != null) {
@@ -275,8 +284,10 @@ public class PhoneService extends Service implements MqttCallbackExtended {
             return;
         }
         // the car's screen: his state and words, and every card as a picture
-        if ("status".equals(card.optString("kind"))) CarState.status(card);
-        else if (!"web".equals(card.optString("mode"))) CarState.show(card);
+        if ("status".equals(card.optString("kind"))) {
+            CarState.status(card);
+            WatchLink.get(this).status(card); // and the watch's, while a conversation it started runs
+        } else if (!"web".equals(card.optString("mode"))) CarState.show(card);
         // a notification (notify_phone, research_later): on the phone and the car's screen; a
         // tap opens the card. With the console in front the card shows there at once.
         if (card.optBoolean("push") && !FullscreenActivity.consoleOpen()) {
