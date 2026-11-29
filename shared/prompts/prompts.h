@@ -902,6 +902,13 @@ constexpr const char* LIVE_DELEGATE_NUDGE =
     "System note, not from the user: you said you would do something but did not delegate it, so "
     "nothing has happened. Delegate it now, without apologising or repeating yourself.";
 
+// The delegation came back with only a promise ("Ich schaue mir das eben an"), no tool ran, and
+// the user waits (the Echo's live session; 28.11.2026 three sessions ended so in silence).
+constexpr const char* LIVE_PROMISE_NUDGE =
+    "System note, not from the user: you promised to look something up, but nothing was looked up "
+    "and the user is waiting. Delegate the exact task now; if it cannot be done, say so in one "
+    "sentence.";
+
 // Commentary while nobody answers it ({n}: the attempt; voice/live_session).
 constexpr const char* LIVE_SPEAKER_AGAIN =
     "System note, not from the user: still no answer (attempt {n}). Address the user again, a bit "

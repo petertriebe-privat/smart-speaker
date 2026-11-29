@@ -50,6 +50,10 @@ const (
 	// voice without words under music: "Wie bitte, Sir?" (the words drowned in it); 400 ms, not
 	// 100: the music's fading tail after the wake word counted (20.10.2026)
 	captureRepeatVoiceMs = 400
+	// voice without words in the quiet: "Wie bitte, Sir?" from this much voice on. High on purpose:
+	// the microphone heard something after 117 of 140 false starts (28.10.2026), mostly short; the
+	// rest of "Jarvis", a cough and a TV line stay under it, a sentence to him does not
+	captureAskAgainVoiceMs = 3000
 )
 
 type capture struct {
@@ -181,6 +185,13 @@ func (d *device) connectLive(heard, why string) {
 		d.session.Start(req) // not warm (nobody spoke, or it failed meanwhile)
 	}
 	c.mu.Unlock()
+	if heard != "" {
+		// The user's words reached GPT Live through the device's transcript, not its own input
+		// transcription: e.HeardUser stays false then, and 153 real starts in three weeks were
+		// marked "_silent" as false detections, the wake word's training data upside down
+		// (29.11.2026).
+		d.wakeClips.note(func(r *wakeRecord) { r.HeardUser = true })
+	}
 	log.Printf("[Listen] GPT Live takes over (%s): %.1f s of audio", why, float64(len(req.Audio))/audio.MicRate)
 	d.haFire("conversation_started", map[string]any{"reason": "", "person": ""})
 	if d.music != nil {
@@ -326,12 +337,20 @@ func (d *device) quietLocked(now time.Time) {
 	quiet := c.deciding == 0 && !c.used && now.Sub(since) > captureQuiet
 	stuck := c.used && now.Sub(c.started) > captureQuickMax
 	spoke, wake, again := c.totalMs >= captureRepeatVoiceMs, c.req.Wake, c.again
-	if quiet && spoke && !again && d.music != nil && d.music.Playing() {
-		// voice but no words under music: they drowned in it; asked once
+	underMusic := d.music != nil && d.music.Playing()
+	// Without music too: a long stretch of voice after the wake word that came back without words
+	// is someone talking to him far more often than the TV's murmur (2-8 s clips without a
+	// transcript, while the user had to start with "Jarvis, bist du da?" to be heard, 29.11.2026).
+	// Asked once, as under music; WAKE_ASK_AGAIN_VOICE_MS 0 turns it off.
+	longVoice := wake && c.totalMs >= prompts.Int("WAKE_ASK_AGAIN_VOICE_MS", captureAskAgainVoiceMs) &&
+		prompts.Int("WAKE_ASK_AGAIN_VOICE_MS", captureAskAgainVoiceMs) > 0
+	if quiet && spoke && !again && (underMusic || longVoice) {
+		// voice but no words: they drowned in the music or the transcription missed them; asked once
+		voiced := c.totalMs
 		c.again = true
 		c.restartLocked()
 		c.mu.Unlock()
-		log.Print("[Quick] nothing understood under music: asking again")
+		log.Printf("[Quick] nothing understood (music %v, %d ms voice): asking again", underMusic, voiced)
 		d.wakeClips.note(func(r *wakeRecord) { r.AskedAgain = true })
 		if clip := d.acks.Repeat(); clip != nil {
 			d.speaker.Queue(clip)
