@@ -246,7 +246,7 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
 ### Several devices *(Echo; the M5 as a member in part)*
 - Several Echos as one assistant: one answers the wake word (the louder one), shared memory, tasks
   and people on the primary; every Echo rings for the landline and can take the call.
-- The primary role moves to another Echo when one fails.
+- The primary role moves to another Echo when one fails. The primary tells the admin when an always-on device (Echo, M5) is silent for 10 minutes; phone and Fire TV sticks are not reported.
 - Intercom between Echos; a room per Echo for announcements and conversations.
 - Intercom from the phone app to any speaker at home, away from home too: over the home tunnel to
   an Echo, which takes it or passes it on to the Echo of that room *(phone app)*.

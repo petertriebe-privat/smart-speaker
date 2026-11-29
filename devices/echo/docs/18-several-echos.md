@@ -103,7 +103,9 @@ wake arbitration.
   starts them. A failed leader can no longer send anything; then the last mirror applies
   (lag of seconds) and, as a fallback, the Drive backup.
 - **Notification:** The leader notifies the admin by Telegram/WhatsApp when a device is missing for longer than
-  10 minutes, and after a takeover who the house assistant now is.
+  10 minutes, and after a takeover who the house assistant now is. Only devices meant to be always on count (the
+  Echos, the M5): the heartbeat of the phone app and the Fire TV sticks carries `mobile` (they sleep in doze or
+  with the TV), and the leader never reports those. A heartbeat without the field counts as always on.
 - `settings.json: "primary"` becomes `priority`; `primary: true` corresponds to the highest priority,
   `primary: false` to "never leader" (this is how the M5 stays for now).
 

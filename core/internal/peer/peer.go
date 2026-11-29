@@ -70,6 +70,7 @@ type Message struct {
 	Port    int     `json:"port,omitempty"`    // hb: the calls' HTTP port (rpc.go)
 	Epoch   int     `json:"epoch,omitempty"`   // hb: of the primary role (a takeover raises it)
 	NoLead  bool    `json:"no_lead,omitempty"` // hb: never takes the primary role (the M5, #66)
+	Mobile  bool    `json:"mobile,omitempty"`  // hb: not always on (phone, Fire TV stick): no report when it is silent
 	// hb: the presence sensor in the sender's room (the M5's); nil = it has none.
 	Occupied *bool `json:"occupied,omitempty"`
 }
@@ -79,6 +80,7 @@ type Peer struct {
 	Name, Room, State, Version string
 	Primary                    bool
 	NoLead                     bool  // never the primary: left out of the election (failover.go)
+	Mobile                     bool  // not always on: a long silence is no fault (failover.go)
 	Occupied                   *bool // its room's presence sensor; nil = none
 	Addr                       string
 	Port                       int // its calls' HTTP port
@@ -95,6 +97,7 @@ type Service struct {
 	Primary  bool // the role: set before Run, then with SetRole
 	Epoch    int
 	NoLead   bool // never takes the primary role (the heartbeat says so, as the M5's)
+	Mobile   bool // not always on (phone, Fire TV stick): the heartbeat says so
 	Version  string
 	// Level: the microphone's RMS here between from and to; nil = 0.
 	Level func(from, to time.Time) float64
@@ -330,7 +333,7 @@ func (s *Service) handle(m Message, from *net.UDPAddr) {
 	p.Seen, p.Addr, p.Priority = now, from.IP.String(), m.Prio
 	if m.Kind == "hb" {
 		p.Room, p.State, p.Primary, p.Version, p.Port, p.Epoch = m.Room, m.State, m.Primary, m.Version, m.Port, m.Epoch
-		p.NoLead, p.Occupied = m.NoLead, m.Occupied
+		p.NoLead, p.Mobile, p.Occupied = m.NoLead, m.Mobile, m.Occupied
 	}
 	if m.Kind == "wake" {
 		// For the arbitration's tuning: who, how loud, how late.
