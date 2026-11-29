@@ -136,8 +136,22 @@ public class FullscreenActivity extends Activity {
         super.onStart();
         visible = true;
         voice.start();
+    }
+
+    // The phone: "Jarvis" is heard only while the console is resumed (in front, screen on); paused
+    // or stopped, the microphone is released (29.11.2026).
+    @Override
+    protected void onResume() {
+        super.onResume();
         AudioBridge t = talk;
-        if (t != null) t.setAwake(true); // the phone: "Jarvis" is heard while the console is in front
+        if (t != null) t.setAwake(true);
+    }
+
+    @Override
+    protected void onPause() {
+        AudioBridge t = talk;
+        if (t != null) t.setAwake(false);
+        super.onPause();
     }
 
     @Override

@@ -172,7 +172,7 @@ public final class AudioBridge {
     }
 
     private boolean micWanted() {
-        return am == null || awake || car || conversation();
+        return am == null || awake || conversation();
     }
 
     // conversation: the microphone is for Jarvis now (held, or a conversation that needs it), with
@@ -181,8 +181,10 @@ public final class AudioBridge {
         return holding || coreMic && !holdTalk || System.currentTimeMillis() < awaitUntil;
     }
 
-    // awake: the console is open in front, or the phone is in the car (Android Auto): the
-    // microphone stays open for the wake word ("Jarvis").
+    // awake: the console is open in front and resumed: only then the microphone stays open for the
+    // wake word ("Jarvis"). Elsewhere it is released (the indicator goes off, Spotify is not ducked);
+    // in the car only a tap starts a conversation: the wake word there paused the music by false
+    // hits (29.11.2026). car: Android Auto is connected, for the cue only.
     private volatile boolean awake, car;
 
     public void setAwake(boolean on) {
@@ -190,7 +192,7 @@ public final class AudioBridge {
     }
 
     public void setCar(boolean on) {
-        if (on != car) Log.i(Hud.TAG, on ? "Android Auto connected: listening for Jarvis" : "Android Auto gone");
+        if (on != car) Log.i(Hud.TAG, on ? "Android Auto connected" : "Android Auto gone");
         car = on;
     }
 

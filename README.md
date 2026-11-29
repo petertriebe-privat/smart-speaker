@@ -229,9 +229,9 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   In the car: the HUD live on the Android Auto screen, the hologram moving in its state's colour
   with the turn's words or the card it showed in full size, beside a small panel with Sprechen /
   Unterbrechen / Beenden (older cars: rows with a picture of the card; so far in the Desktop Head
-  Unit only, a real car takes the app only from Google Play, #5); and the wake word heard
-  while Android Auto is connected: the music pauses, a short tone says the car's microphone
-  listens, and a start nobody speaks to ends unnoticed. A flight recorder keeps the app's log of
+  Unit only, a real car takes the app only from Google Play, #5); no wake word in the car (the
+  phone listens for it only while the app is open in front: false hits paused the music), a tap
+  on Sprechen starts a conversation, a short tone says the car's microphone listens. A flight recorder keeps the app's log of
   each drive for debugging at home.
   Away from home on mobile data too, without a VPN: the house's services over the home gateway
   (the Pi) and the VPS, with a client certificate per phone ([services/home-gateway](services/home-gateway/README.md)).

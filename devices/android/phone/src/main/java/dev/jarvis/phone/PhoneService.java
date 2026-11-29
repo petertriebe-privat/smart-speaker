@@ -62,8 +62,9 @@ public class PhoneService extends Service implements MqttCallbackExtended {
                 NotificationManager.IMPORTANCE_HIGH));
         promote();
         main.post(watchDisplay);
-        // In the car (Android Auto) the microphone listens for "Jarvis", the phone's screen off too.
-        // While it is connected the car's log records (CarLog).
+        // In the car (Android Auto) the microphone does not listen for "Jarvis" (29.11.2026): a tap
+        // starts a conversation; the connection only marks the cue tone. While it is connected the
+        // car's log records (CarLog).
         new CarConnection(this).getType().observeForever(type -> {
             boolean car = type == CarConnection.CONNECTION_TYPE_PROJECTION;
             PhoneCore.audio(this).setCar(car);

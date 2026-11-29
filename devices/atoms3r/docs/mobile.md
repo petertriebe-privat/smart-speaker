@@ -27,7 +27,7 @@ after the Fire TV app (#108) showed that an Android app can carry `core/` as an 
   pollers, the task scheduler, backups and the memory consolidation run only on the leader
   (`devices/echo/docs/18-several-echos.md`), so they cost the phone nothing.
 - **"Hey Google" stays the default assistant.** the assistant starts from its app icon, a Quick Settings
-  tile, a widget, the Android Auto app and, in the car, its own wake word.
+  tile, a widget, the Android Auto app (no wake word in the car since 29.11.2026).
 - **No VPN on the phone.** The way home is an HTTPS endpoint with client certificates (mTLS) on
   the existing VPS and Pi path (below).
 - **Android Auto app** with its own UI and voice.
@@ -98,6 +98,9 @@ phone ──HTTPS + client cert──▶ VPS (public, port 443) ──WireGuard 
   microphone foreground service with the wake word only then. The model is the Echos'
   microWakeWord model through LiteRT (`core/internal/wakeword` is the reference; "Jarvis" alone
   needs the household's own model from #61).
+- **No wake word in the car (29.11.2026):** false hits on music paused it while driving, so the
+  microphone listens for the wake word only while the app is open in front; in the car a tap
+  starts a conversation. What follows on the car's microphone below is the conversation only.
 - **Which microphone listens in the car:** listening permanently through the car's microphone
   would keep Bluetooth HFP open (the car shows a call, music in call quality). So the phone's
   own microphone listens for the wake word, and the conversation then uses the car's microphone
