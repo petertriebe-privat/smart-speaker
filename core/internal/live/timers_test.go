@@ -43,3 +43,20 @@ func TestPromised(t *testing.T) {
 		}
 	}
 }
+
+// A promise counts while it ends what was said: the backend's "Ich schaue mir das eben an...
+// Hmm..." came back without a tool and the session ended in silence (28.11.2026); a promise kept
+// by the answer after it does not.
+func TestPromisePending(t *testing.T) {
+	if !promisePending("Hmm. Nach Straßburg, alles klar. Kann ich kurz die Strecke prüfen? Ich schaue mir das eben an... Hmm...") {
+		t.Error("the promise at the end is not pending")
+	}
+	kept := "Einen Moment, ich schaue nach. Nach Straßburg sind es von hier gut zwei Stunden mit dem Auto, " +
+		"über die A5 und dann bei Kehl über den Rhein; am Samstag rechnen Sie wegen des Weihnachtsmarkts besser mit mehr."
+	if promisePending(kept) {
+		t.Error("a promise kept by the answer after it is pending")
+	}
+	if promisePending("Es ist 18 Uhr 36, Sir.") {
+		t.Error("no promise is pending")
+	}
+}
