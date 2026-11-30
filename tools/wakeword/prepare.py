@@ -5,6 +5,7 @@
 
 Reads (all under <work_dir>, made by fetch.py, cut_takes.py and generate.py):
     synthetic/positive, synthetic/negative   TTS "Jarvis" and sound-alikes
+    synthetic/confusable                     TTS of the words before the devices' false starts
     real/positive, real/negative             the household's takes and TV/music/talk from the Echo
     hard/negative, hard/positive             the devices' false and real detections (harvest.py)
     hard/tv                                  long TV recordings in the room, cut into 3 s pieces
@@ -102,6 +103,8 @@ def main():
         "real_negative": lambda: (clips("background/household", 0.15), plain, 2),
         "synthetic_negative": lambda: (clips("synthetic/negative"), full, 1),
         "synthetic_positive": lambda: (clips("synthetic/positive"), full, 2),
+        # v9: the words heard right before the household's false starts (generate.py CONFUSABLE_*)
+        "confusable_negative": lambda: (clips("synthetic/confusable"), full, 1),
         # what fired the model in real use: the room and the DSP are in them, a little gain and
         # noise make each repetition differ
         "hard_negative": lambda: (clips("hard/negative", 0.1), light, 5),

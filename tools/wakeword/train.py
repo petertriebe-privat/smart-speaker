@@ -6,6 +6,10 @@
     python train.py <work_dir> <name> <steps> resume <done>   go on with a run that broke off: from its
                                                        last checkpoint (the last new best weights, at step
                                                        <done>), only the steps still missing
+    python train.py <work_dir> <name> <steps> checkpoints [every]   export the weights of every
+                                                       validation (or every <every> steps) to
+                                                       models/<name>/steps/jarvis-<step>.tflite, to pick
+                                                       one with the household's held-out clips
 
 Uses the features of prepare.py and microWakeWord's negative datasets. The model is microWakeWord's
 mixednet as in its notebook: the same layers as the stock hey_jarvis, so the Echo's Go interpreter
@@ -79,7 +83,7 @@ def config(work, name, steps, done=0):
     f = lambda d: os.path.join(work, d)
     pos = lambda d, w: {"features_dir": f(d), "sampling_weight": w, "penalty_weight": 1.0, "truth": True,
                         "truncation_strategy": "truncate_start", "type": "mmap"}
-    neg = lambda d, w, t="random": {"features_dir": f(d), "sampling_weight": w, "penalty_weight": 1.0,
+    neg = lambda d, w, t="random", p=1.0: {"features_dir": f(d), "sampling_weight": w, "penalty_weight": p,
                                     "truth": False, "truncation_strategy": t, "type": "mmap"}
     return {
         "window_step_ms": 10,
@@ -94,7 +98,11 @@ def config(work, name, steps, done=0):
             neg("features/real_negative", 3.0),  # the household's TV, music and talk on the Echo
             # v3: v2 fired on TV and talk in the living room every few minutes (21.10.2026); the
             # detection is at the end of each clip, so keep the end
-            neg("features/hard_negative", 6.0, "truncate_start"),
+            # v9: v8 (weight 6, penalty 1) woke more often on room talk it had not seen than v6:
+            # what fired the devices weighs more, in sampling and in the loss
+            neg("features/hard_negative", 9.0, "truncate_start", 2.5),
+            # v9: words heard right before the household's false starts (generate.py CONFUSABLE_*)
+            neg("features/confusable_negative", 3.0, "random", 1.5),
             neg("features/tv_negative", 4.0),
             neg("negative_datasets/speech", 10.0),
             neg("negative_datasets/dinner_party", 10.0),
@@ -115,8 +123,15 @@ def config(work, name, steps, done=0):
         # every validation is the training's memory peak (the ambient set in windows): half as many
         "eval_step_interval": EVAL_INTERVAL,
         "clip_duration_ms": 1500,
-        "target_minimization": 0.9,
-        "minimization_metric": None,
+        # best_weights: microWakeWord's two steps, first the false accepts per hour on the ambient
+        # set (at its cutoff 0.5) down to the target, or as low as any validation got, then the
+        # recall. Until v8 the recall alone chose (minimization_metric None): the long runs got the
+        # checkpoint that heard most and woke most often on room talk. The ambient set is generic
+        # dinner-party audio: the final pick is made with the field clips (`checkpoints`, README.md).
+        # When no validation meets the target, the lowest one wins, which can be an untrained early
+        # step (v9: step 1000, 73/183 guided takes): never deploy best_weights unchecked.
+        "target_minimization": 0.5,
+        "minimization_metric": "ambient_false_positives_per_hour",
         "maximization_metric": "average_viable_recall",
     }
 
@@ -163,30 +178,56 @@ def run_with_progress(cmd, steps, log_path, every=15.0):
 def main():
     work, name = sys.argv[1], sys.argv[2]
     steps = int(sys.argv[3]) if len(sys.argv) > 3 else 10000
-    export_only = sys.argv[4:5] == ["export"]
-    done = int(sys.argv[5]) if sys.argv[4:5] == ["resume"] else 0
+    mode = sys.argv[4] if len(sys.argv) > 4 else ""
+    done = int(sys.argv[5]) if mode == "resume" else 0
     make_ambient_eval(work)
-    cfg = config(work, name, steps, done)
-    missing = [x["features_dir"] for x in cfg["features"] if not os.path.isdir(x["features_dir"])]
-    if missing:  # a trial run before all features are made
-        print("left out (not made yet):", ", ".join(missing))
-        cfg["features"] = [x for x in cfg["features"] if x["features_dir"] not in missing]
     cfg_path = os.path.join(work, f"training_{name}.yaml")
-    with open(cfg_path, "w") as f:
-        yaml.dump(cfg, f)
-    cmd = [sys.executable, "-m", "microwakeword.model_train_eval", f"--training_config={cfg_path}",
-           "--train", "0" if export_only else "1", "--restore_checkpoint", "1",
-           "--test_tf_nonstreaming", "0", "--test_tflite_nonstreaming", "0",
-           "--test_tflite_nonstreaming_quantized", "0", "--test_tflite_streaming", "0",
-           "--test_tflite_streaming_quantized", "1", "--use_weights", "best_weights",
-           "mixednet", "--pointwise_filters", "64,64,64,64", "--repeat_in_block", "1, 1, 1, 1",
-           "--mixconv_kernel_sizes", "[5], [7,11], [9,15], [23]", "--residual_connection", "0,0,0,0",
-           "--first_conv_filters", "32", "--first_conv_kernel_size", "5", "--stride", "3"]
-    if run_with_progress(cmd, sum(cfg["training_steps"]),os.path.join(work, f"train_{name}.log")) != 0:
-        sys.exit("training failed: see the log")
-    src = os.path.join(work, "trained_models", name, "tflite_stream_state_internal_quant",
-                       "stream_state_internal_quant.tflite")
+    if mode == "checkpoints" and os.path.exists(cfg_path):
+        with open(cfg_path) as f:  # the run's own configuration (an older run had other weights)
+            cfg = yaml.safe_load(f)
+    else:
+        cfg = config(work, name, steps, done)
+        missing = [x["features_dir"] for x in cfg["features"] if not os.path.isdir(x["features_dir"])]
+        if missing:  # a trial run before all features are made
+            print("left out (not made yet):", ", ".join(missing))
+            cfg["features"] = [x for x in cfg["features"] if x["features_dir"] not in missing]
+        with open(cfg_path, "w") as f:
+            yaml.dump(cfg, f)
+
+    def run(train, weights, log):
+        cmd = [sys.executable, "-m", "microwakeword.model_train_eval", f"--training_config={cfg_path}",
+               "--train", "1" if train else "0", "--restore_checkpoint", "1",
+               "--test_tf_nonstreaming", "0", "--test_tflite_nonstreaming", "0",
+               "--test_tflite_nonstreaming_quantized", "0", "--test_tflite_streaming", "0",
+               "--test_tflite_streaming_quantized", "1", "--use_weights", weights,
+               "mixednet", "--pointwise_filters", "64,64,64,64", "--repeat_in_block", "1, 1, 1, 1",
+               "--mixconv_kernel_sizes", "[5], [7,11], [9,15], [23]", "--residual_connection", "0,0,0,0",
+               "--first_conv_filters", "32", "--first_conv_kernel_size", "5", "--stride", "3"]
+        if run_with_progress(cmd, sum(cfg["training_steps"]), os.path.join(work, log)) != 0:
+            sys.exit("training failed: see the log")
+        return os.path.join(work, "trained_models", name, "tflite_stream_state_internal_quant",
+                            "stream_state_internal_quant.tflite")
+
     out = os.path.join(work, "models", name)
+    if mode == "checkpoints":
+        # microWakeWord saves the weights of every validation: train/<best so far>_weights_<step>
+        every = int(sys.argv[5]) if len(sys.argv) > 5 else 1
+        found = {}
+        for fn in os.listdir(os.path.join(work, "trained_models", name, "train")):
+            m = re.fullmatch(r"(\d+_weights_(\d+))\.weights\.h5", fn)
+            if m:
+                found.setdefault(int(m.group(2)), []).append(m.group(1))
+        os.makedirs(os.path.join(out, "steps"), exist_ok=True)
+        # a resumed run counts from 1 again: the same step twice, the later phase is the newer file
+        for step in sorted(s for s in found if s % every == 0):
+            for i, stem in enumerate(sorted(found[step], key=lambda s: os.path.getmtime(
+                    os.path.join(work, "trained_models", name, "train", s + ".weights.h5")))):
+                dst = os.path.join(out, "steps", f"jarvis-{step}{'' if i == 0 else f'-{i}'}.tflite")
+                if not os.path.exists(dst):
+                    shutil.copy(run(False, f"train/{stem}", f"export_{name}.log"), dst)
+                    print("checkpoint:", dst, flush=True)
+        return
+    src = run(mode != "export", "best_weights", f"train_{name}.log")
     os.makedirs(out, exist_ok=True)
     shutil.copy(src, os.path.join(out, "jarvis.tflite"))
     with open(os.path.join(out, "jarvis.json"), "w") as f:

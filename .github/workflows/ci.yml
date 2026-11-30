@@ -178,7 +178,7 @@ jobs:
           path: devices/android/*/build/reports/lint-results-*.html
           retention-days: 7
 
-  # The Python services and tools: ruff and the services' tests.
+  # The Python services and tools: ruff and the tests of the services and the wake word tools.
   python:
     needs: changes
     if: needs.changes.outputs.python == 'true'
@@ -197,7 +197,7 @@ jobs:
       - name: tests
         # unittest modules through unittest, the plain test scripts (agent-mcp) run as they are
         run: |
-          git ls-files 'services/*/test_*.py' | while read -r test; do
+          git ls-files 'services/*/test_*.py' 'tools/wakeword/test_*.py' | while read -r test; do
             echo "== $test"
             dir=$(dirname "$test") file=$(basename "$test")
             if grep -q '^import unittest' "$test"; then
