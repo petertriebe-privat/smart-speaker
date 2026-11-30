@@ -237,8 +237,9 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   avatar and a complication for the watch face; a tap starts a conversation at once, a tap again
   ends it, with a tick each time. The phone's assistant runs it and picks where it is heard: in
   the car while Android Auto is connected, else on Bluetooth earbuds or a headset, else on the
-  watch's own microphone and speaker, streamed from the phone; the watch shows the state and the
-  answer.
+  watch's own microphone and speaker, streamed from the phone as Opus (about 24 kbit/s each way,
+  so it keeps up over Bluetooth; late microphone audio is dropped, never queued); the watch shows
+  the state and the answer.
   Away from home on mobile data too, without a VPN: the house's services over the home gateway
   (the Pi) and the VPS, with a client certificate per phone ([services/home-gateway](services/home-gateway/README.md)).
 - The Echo's ring as a music display *(Echo)*.

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
@@ -21,6 +22,7 @@ import dev.jarvis.shared.Hud;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -41,14 +43,21 @@ import java.util.concurrent.TimeUnit;
 //   /jarvis/start, /jarvis/end  watch -> phone, messages without payload
 //   /jarvis/state               phone -> watch, {"state": starting|listening|thinking|speaking|
 //                               idle|error, "route", "name", "user", "jarvis", "error"}
-//   /jarvis/audio               a channel the phone opens for the route "watch": the watch sends
-//                               its microphone, 16 kHz s16le mono, 20 ms frames; the phone sends
-//                               frames [type][length, 2 bytes big endian][payload]: 'A' Jarvis'
-//                               voice (16 kHz s16le mono), 'F' interrupted: drop what is queued
+//   /jarvis/audio               a channel the phone opens for the route "watch", both ways frames
+//                               [type][length, 2 bytes big endian][payload], a few per write:
+//                               'O' one Opus packet (16 kHz mono, 20 ms, ~24 kbit/s: OpusCodec),
+//                               the watch's microphone or Jarvis' voice; without an Opus encoder
+//                               a side sends PCM (16 kHz s16le mono) instead: 'M' its microphone,
+//                               'A' his voice; the receiver takes either. 'F' phone -> watch:
+//                               interrupted, drop what is queued
 public final class WatchLink implements AudioBridge.Remote {
     static final String START = "/jarvis/start", END = "/jarvis/end", STATE = "/jarvis/state", AUDIO = "/jarvis/audio";
-    private static final byte VOICE = 'A', FLUSH = 'F';
+    private static final byte VOICE = 'A', MIC = 'M', OPUS = 'O', FLUSH = 'F';
     private static final long CORE_WAIT_MS = 6000, START_TIMEOUT_MS = 10000, TEXT_EVERY_MS = 800;
+    // his voice: up to 3 Opus packets per write; the rest of a phrase goes after TAIL_MS without
+    // more voice (its last frame filled with silence)
+    private static final int BATCH = 3;
+    private static final long TAIL_MS = 60;
 
     @SuppressLint("StaticFieldLeak") // it holds the application's context, which lives as long
     private static WatchLink link;
@@ -71,10 +80,23 @@ public final class WatchLink implements AudioBridge.Remote {
     private ChannelClient.Channel channel;
     private volatile OutputStream out;
 
+    // his voice to the watch: the encoder, the frame being filled and the packets not yet written,
+    // all under voiceLock; the thread voice ends phrases and releases old encoders on
+    private final Object voiceLock = new Object();
+    private final Handler voiceThread;
+    private OpusCodec voiceEnc;
+    private final short[] voiceFrame = new short[OpusCodec.FRAME];
+    private int voiceFill, voicePending, voiceSession;
+    private final ByteArrayOutputStream voiceOut = new ByteArrayOutputStream(BATCH * 120);
+    private final Runnable voiceTail = this::tail;
+
     private WatchLink(Context ctx) {
         this.ctx = ctx;
         audio = PhoneCore.audio(ctx);
         audio.onConversationEnd = () -> main.post(() -> finished("idle", ""));
+        HandlerThread t = new HandlerThread("jarvis-watch-voice");
+        t.start();
+        voiceThread = new Handler(t.getLooper());
     }
 
     void message(String path, String from) {
@@ -232,6 +254,17 @@ public final class WatchLink implements AudioBridge.Remote {
             ChannelClient.Channel ch = Tasks.await(cc.openChannel(to, AUDIO), 5, TimeUnit.SECONDS);
             OutputStream o = Tasks.await(cc.getOutputStream(ch), 5, TimeUnit.SECONDS);
             InputStream in = Tasks.await(cc.getInputStream(ch), 5, TimeUnit.SECONDS);
+            OpusCodec enc = OpusCodec.encoder();
+            Log.i(Hud.TAG, "watch: his voice to the watch as " + (enc != null ? "Opus, " + OpusCodec.BITRATE / 1000
+                    + " kbit/s (" + enc.name() + ")" : "PCM: no Opus encoder on this phone"));
+            synchronized (voiceLock) {
+                if (voiceEnc != null) voiceEnc.release();
+                voiceEnc = enc;
+                voiceSession = session;
+                voiceFill = 0;
+                voicePending = 0;
+                voiceOut.reset();
+            }
             int s;
             synchronized (channelLock) {
                 channel = ch;
@@ -248,41 +281,131 @@ public final class WatchLink implements AudioBridge.Remote {
         }
     }
 
-    // listen: the watch's microphone into the core, frame by frame.
+    // listen: the watch's microphone into the core: its frames (Opus packets or PCM) as chunks of
+    // AudioBridge.frameSamples() samples.
     private void listen(InputStream in, int s) {
         int samples = AudioBridge.frameSamples();
-        byte[] b = new byte[samples * 2];
+        byte[] b = new byte[65535];
+        short[] chunk = new short[samples];
+        int fill = 0;
+        OpusCodec dec = null;
+        boolean told = false;
         try (DataInputStream d = new DataInputStream(in)) {
             while (session == s) {
-                d.readFully(b);
-                short[] chunk = new short[samples];
-                for (int i = 0; i < samples; i++) chunk[i] = (short) ((b[2 * i] & 0xff) | (b[2 * i + 1] << 8));
-                audio.heardRemote(chunk);
+                int type = d.readUnsignedByte(), n = d.readUnsignedShort();
+                d.readFully(b, 0, n);
+                short[] pcm;
+                if (type == OPUS) {
+                    if (dec == null) {
+                        dec = OpusCodec.decoder();
+                        if (dec == null) {
+                            Log.w(Hud.TAG, "watch: no Opus decoder on this phone: its microphone is lost");
+                            continue;
+                        }
+                        Log.i(Hud.TAG, "watch: its microphone as Opus (" + dec.name() + ")");
+                    }
+                    pcm = dec.decode(b, 0, n);
+                } else if (type == MIC) {
+                    if (!told) Log.i(Hud.TAG, "watch: its microphone as PCM");
+                    told = true;
+                    pcm = new short[n / 2];
+                    for (int i = 0; i < pcm.length; i++) pcm[i] = (short) ((b[2 * i] & 0xff) | (b[2 * i + 1] << 8));
+                } else {
+                    continue;
+                }
+                for (short v : pcm) {
+                    chunk[fill++] = v;
+                    if (fill == samples) {
+                        audio.heardRemote(chunk);
+                        chunk = new short[samples];
+                        fill = 0;
+                    }
+                }
             }
         } catch (IOException e) {
             if (session == s && active) {
                 Log.i(Hud.TAG, "watch: its microphone ended: " + e);
                 main.post(this::end); // the watch went away (closed, out of reach)
             }
+        } finally {
+            if (dec != null) dec.release();
         }
     }
 
+    // voice: his voice, often faster than real time; the watch's AudioTrack paces the channel, and
+    // a blocked write holds the core's playback here, so the echo gate's timing stays near the
+    // watch's. Encoded in 20 ms frames, written BATCH packets at a time.
     @Override
     public void voice(short[] pcm, int n) {
-        byte[] f = new byte[3 + 2 * n];
-        f[0] = VOICE;
-        f[1] = (byte) (2 * n >> 8);
-        f[2] = (byte) (2 * n);
-        for (int i = 0; i < n; i++) {
-            f[3 + 2 * i] = (byte) pcm[i];
-            f[4 + 2 * i] = (byte) (pcm[i] >> 8);
+        synchronized (voiceLock) {
+            if (voiceEnc == null) {
+                byte[] f = new byte[3 + 2 * n];
+                f[0] = VOICE;
+                f[1] = (byte) (2 * n >> 8);
+                f[2] = (byte) (2 * n);
+                for (int i = 0; i < n; i++) {
+                    f[3 + 2 * i] = (byte) pcm[i];
+                    f[4 + 2 * i] = (byte) (pcm[i] >> 8);
+                }
+                write(f);
+                return;
+            }
+            for (int i = 0; i < n; i++) {
+                voiceFrame[voiceFill++] = pcm[i];
+                if (voiceFill == voiceFrame.length) encodeFrame();
+            }
+            if (voicePending >= BATCH) writeVoice();
+            voiceThread.removeCallbacks(voiceTail);
+            voiceThread.postDelayed(voiceTail, TAIL_MS);
         }
+    }
+
+    // tail: no more voice for TAIL_MS: the phrase's last frame and packets go now.
+    private void tail() {
+        synchronized (voiceLock) {
+            if (voiceEnc == null) return;
+            if (voiceFill > 0) {
+                java.util.Arrays.fill(voiceFrame, voiceFill, voiceFrame.length, (short) 0);
+                encodeFrame();
+            }
+            writeVoice();
+        }
+    }
+
+    private void encodeFrame() {
+        voiceFill = 0;
+        try {
+            for (byte[] p : voiceEnc.encode(voiceFrame)) {
+                voiceOut.write(OPUS);
+                voiceOut.write(p.length >> 8);
+                voiceOut.write(p.length);
+                voiceOut.write(p, 0, p.length);
+                voicePending++;
+            }
+        } catch (RuntimeException e) {
+            Log.w(Hud.TAG, "watch: Opus encoder failed, PCM from now on: " + e);
+            voiceEnc.release();
+            voiceEnc = null;
+        }
+    }
+
+    private void writeVoice() {
+        if (voicePending == 0) return;
+        byte[] f = voiceOut.toByteArray();
+        voiceOut.reset();
+        voicePending = 0;
         write(f);
     }
 
     @Override
     public void flush() {
-        write(new byte[]{FLUSH, 0, 0});
+        synchronized (voiceLock) {
+            voiceThread.removeCallbacks(voiceTail);
+            voiceFill = 0;
+            voicePending = 0;
+            voiceOut.reset();
+            write(new byte[]{FLUSH, 0, 0});
+        }
     }
 
     private void write(byte[] f) {
@@ -304,8 +427,9 @@ public final class WatchLink implements AudioBridge.Remote {
     private void close() {
         OutputStream o;
         ChannelClient.Channel ch;
+        int closed;
         synchronized (channelLock) {
-            session++;
+            closed = ++session;
             o = out;
             out = null;
             ch = channel;
@@ -318,5 +442,19 @@ public final class WatchLink implements AudioBridge.Remote {
             }
         }
         if (ch != null) Wearable.getChannelClient(ctx).close(ch);
+        // the encoder goes on the voice thread: a write blocked under voiceLock ends with the
+        // stream closed above, and the main thread does not wait for it; a newer session's
+        // encoder (opened meanwhile) stays
+        voiceThread.post(() -> {
+            synchronized (voiceLock) {
+                if (voiceSession > closed) return;
+                voiceThread.removeCallbacks(voiceTail);
+                if (voiceEnc != null) voiceEnc.release();
+                voiceEnc = null;
+                voiceFill = 0;
+                voicePending = 0;
+                voiceOut.reset();
+            }
+        });
     }
 }
