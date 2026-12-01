@@ -67,6 +67,62 @@ final class WatchAudio {
     private long voiceAt;
     private boolean voiceFlush;
 
+    // Made ready at the tap (prepare), while the phone starts the conversation: the codecs and the
+    // call mode took the watch up to 6 s after the channel had opened (01.12.2026), so the user
+    // spoke into a microphone not yet open.
+    private static OpusCodec readyEnc, readyDec;
+    private static boolean commMode;
+
+    static void prepare(Context ctx) {
+        AudioManager am = ctx.getApplicationContext().getSystemService(AudioManager.class);
+        Thread t = new Thread(() -> {
+            long t0 = SystemClock.uptimeMillis();
+            setComm(am, true);
+            long t1 = SystemClock.uptimeMillis();
+            OpusCodec e = OpusCodec.encoder(), d = OpusCodec.decoder();
+            synchronized (WatchAudio.class) {
+                if (readyEnc != null) readyEnc.release();
+                if (readyDec != null) readyDec.release();
+                readyEnc = e;
+                readyDec = d;
+            }
+            Log.i(Phone.TAG, "prepared: call mode in " + (t1 - t0) + " ms, codecs in "
+                    + (SystemClock.uptimeMillis() - t1) + " ms");
+        }, "jarvis-watch-prepare");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    // setComm: the call mode (the watch's echo cancellation) on or off, once.
+    private static synchronized void setComm(AudioManager am, boolean on) {
+        if (commMode == on) return;
+        commMode = on;
+        am.setMode(on ? AudioManager.MODE_IN_COMMUNICATION : AudioManager.MODE_NORMAL);
+    }
+
+    // released: called when no conversation follows the tap (an error, the end).
+    static void unprepare(Context ctx) {
+        synchronized (WatchAudio.class) {
+            if (readyEnc != null) readyEnc.release();
+            if (readyDec != null) readyDec.release();
+            readyEnc = null;
+            readyDec = null;
+        }
+        setComm(ctx.getApplicationContext().getSystemService(AudioManager.class), false);
+    }
+
+    private static synchronized OpusCodec takeEncoder() {
+        OpusCodec c = readyEnc;
+        readyEnc = null;
+        return c != null ? c : OpusCodec.encoder();
+    }
+
+    private static synchronized OpusCodec takeDecoder() {
+        OpusCodec c = readyDec;
+        readyDec = null;
+        return c != null ? c : OpusCodec.decoder();
+    }
+
     WatchAudio(Context ctx, ChannelClient.Channel channel, Runnable ended) {
         this.ctx = ctx.getApplicationContext();
         this.channel = channel;
@@ -103,7 +159,10 @@ final class WatchAudio {
             return;
         }
         Log.i(Phone.TAG, "audio channel ready after " + (SystemClock.uptimeMillis() - openedAt) + " ms");
-        am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+        long t0 = SystemClock.uptimeMillis();
+        setComm(am, true);
+        long took = SystemClock.uptimeMillis() - t0;
+        if (took > 100) Log.i(Phone.TAG, "call mode took " + took + " ms");
         Thread rec = new Thread(this::record, "jarvis-watch-mic");
         rec.setDaemon(true);
         rec.start();
@@ -120,7 +179,7 @@ final class WatchAudio {
             synchronized (voice) {
                 voice.notifyAll();
             }
-            am.setMode(AudioManager.MODE_NORMAL);
+            setComm(am, false);
             finish();
         }
     }
@@ -143,7 +202,7 @@ final class WatchAudio {
     @SuppressLint("MissingPermission") // the activity asks for it; refused, the recorder fails here
     private void record() {
         AudioRecord r = null;
-        OpusCodec enc = OpusCodec.encoder();
+        OpusCodec enc = takeEncoder();
         Log.i(Phone.TAG, "microphone to the phone as " + (enc != null ? "Opus, " + OpusCodec.BITRATE / 1000
                 + " kbit/s (" + enc.name() + ")" : "PCM: no Opus encoder on this watch"));
         try {
@@ -295,7 +354,7 @@ final class WatchAudio {
                 short[] pcm;
                 if (type == OPUS) {
                     if (dec == null) {
-                        dec = OpusCodec.decoder();
+                        dec = takeDecoder();
                         if (dec == null) {
                             Log.w(Phone.TAG, "no Opus decoder on this watch: his voice cannot be played");
                             continue;

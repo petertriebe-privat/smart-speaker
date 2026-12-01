@@ -117,6 +117,7 @@ public class TalkActivity extends Activity {
         tick();
         began = false;
         Assistant.set(this, Assistant.STARTING);
+        WatchAudio.prepare(this); // while the phone starts: the microphone is open when it is up
         Phone.send(this, Phone.START, () -> main.post(() -> Assistant.fail(this, "phone")));
         main.removeCallbacks(noAnswer);
         main.postDelayed(noAnswer, NO_ANSWER_MS);
@@ -238,6 +239,8 @@ public class TalkActivity extends Activity {
             audio = null;
             Phone.send(this, Phone.END, null);
             Assistant.set(this, Assistant.IDLE);
+        } else {
+            WatchAudio.unprepare(this); // heard elsewhere (the car, a headset) or never begun
         }
         if (Assistant.ERROR.equals(Assistant.state)) Assistant.set(this, Assistant.IDLE);
         super.onDestroy();
