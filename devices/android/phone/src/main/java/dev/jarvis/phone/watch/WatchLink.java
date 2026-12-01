@@ -49,15 +49,18 @@ import java.util.concurrent.TimeUnit;
 //                               the watch's microphone or Jarvis' voice; without an Opus encoder
 //                               a side sends PCM (16 kHz s16le mono) instead: 'M' its microphone,
 //                               'A' his voice; the receiver takes either. 'F' phone -> watch:
-//                               interrupted, drop what is queued
+//                               interrupted, drop what is queued. 'P' watch -> phone, one byte:
+//                               his voice is audible on the watch now (1) or no more (0): the
+//                               echo gate follows it (AudioBridge.remotePlaying)
 public final class WatchLink implements AudioBridge.Remote {
     static final String START = "/jarvis/start", END = "/jarvis/end", STATE = "/jarvis/state", AUDIO = "/jarvis/audio";
-    private static final byte VOICE = 'A', MIC = 'M', OPUS = 'O', FLUSH = 'F';
+    private static final byte VOICE = 'A', MIC = 'M', OPUS = 'O', FLUSH = 'F', PLAYING = 'P';
     private static final long CORE_WAIT_MS = 6000, START_TIMEOUT_MS = 10000, TEXT_EVERY_MS = 800;
-    // his voice: up to 3 Opus packets per write; the rest of a phrase goes after TAIL_MS without
-    // more voice (its last frame filled with silence)
-    private static final int BATCH = 3;
-    private static final long TAIL_MS = 60;
+    // his voice: up to 10 Opus packets (200 ms) per write, as a write over the Data Layer on
+    // Bluetooth costs much the same for 3 packets as for 10 (01.12.2026); the rest of a phrase goes
+    // after TAIL_MS without more voice (its last frame filled with silence)
+    private static final int BATCH = 10;
+    private static final long TAIL_MS = 60, STATS_MS = 10000;
 
     @SuppressLint("StaticFieldLeak") // it holds the application's context, which lives as long
     private static WatchLink link;
@@ -76,6 +79,7 @@ public final class WatchLink implements AudioBridge.Remote {
     private volatile String node, route = "", name = "";
     private volatile boolean active, began, endWanted;
     private volatile int session;
+    private volatile long startedAt; // the watch's start, for the log's timings
     private final Object channelLock = new Object();
     private ChannelClient.Channel channel;
     private volatile OutputStream out;
@@ -106,6 +110,7 @@ public final class WatchLink implements AudioBridge.Remote {
 
     // start: on the listener's thread, which may wait for the Data Layer and the core.
     private synchronized void start(String from) {
+        startedAt = SystemClock.uptimeMillis();
         if (!PhoneService.running()) {
             try {
                 ctx.startForegroundService(new Intent(ctx, PhoneService.class));
@@ -255,7 +260,8 @@ public final class WatchLink implements AudioBridge.Remote {
             OutputStream o = Tasks.await(cc.getOutputStream(ch), 5, TimeUnit.SECONDS);
             InputStream in = Tasks.await(cc.getInputStream(ch), 5, TimeUnit.SECONDS);
             OpusCodec enc = OpusCodec.encoder();
-            Log.i(Hud.TAG, "watch: his voice to the watch as " + (enc != null ? "Opus, " + OpusCodec.BITRATE / 1000
+            Log.i(Hud.TAG, "watch: audio channel open " + (SystemClock.uptimeMillis() - startedAt)
+                    + " ms after the start; his voice to the watch as " + (enc != null ? "Opus, " + OpusCodec.BITRATE / 1000
                     + " kbit/s (" + enc.name() + ")" : "PCM: no Opus encoder on this phone"));
             synchronized (voiceLock) {
                 if (voiceEnc != null) voiceEnc.release();
@@ -289,12 +295,17 @@ public final class WatchLink implements AudioBridge.Remote {
         short[] chunk = new short[samples];
         int fill = 0;
         OpusCodec dec = null;
-        boolean told = false;
+        boolean told = false, first = true;
         try (DataInputStream d = new DataInputStream(in)) {
             while (session == s) {
                 int type = d.readUnsignedByte(), n = d.readUnsignedShort();
                 d.readFully(b, 0, n);
                 short[] pcm;
+                if (first && (type == OPUS || type == MIC)) {
+                    first = false;
+                    Log.i(Hud.TAG, "watch: its first microphone audio " + (SystemClock.uptimeMillis() - startedAt)
+                            + " ms after the start");
+                }
                 if (type == OPUS) {
                     if (dec == null) {
                         dec = OpusCodec.decoder();
@@ -305,6 +316,9 @@ public final class WatchLink implements AudioBridge.Remote {
                         Log.i(Hud.TAG, "watch: its microphone as Opus (" + dec.name() + ")");
                     }
                     pcm = dec.decode(b, 0, n);
+                } else if (type == PLAYING) {
+                    if (n >= 1) audio.remotePlaying(b[0] != 0);
+                    continue;
                 } else if (type == MIC) {
                     if (!told) Log.i(Hud.TAG, "watch: its microphone as PCM");
                     told = true;
@@ -408,13 +422,30 @@ public final class WatchLink implements AudioBridge.Remote {
         }
     }
 
+    // the voice link's write times since the last stats line (under the stream's lock)
+    private int writes;
+    private long writeMs, writeMax, statsAt;
+
     private void write(byte[] f) {
         OutputStream o = out;
         if (o == null) return;
         try {
             synchronized (o) {
+                long t = SystemClock.uptimeMillis();
                 o.write(f);
                 o.flush();
+                long now = SystemClock.uptimeMillis(), took = now - t;
+                writes++;
+                writeMs += took;
+                writeMax = Math.max(writeMax, took);
+                if (now - statsAt >= STATS_MS) {
+                    if (statsAt > 0) Log.i(Hud.TAG, "watch: voice link: " + writes + " writes in "
+                            + (now - statsAt) / 1000 + " s, " + writeMs / writes + " ms each, at most " + writeMax + " ms");
+                    statsAt = now;
+                    writes = 0;
+                    writeMs = 0;
+                    writeMax = 0;
+                }
             }
         } catch (IOException e) {
             Log.w(Hud.TAG, "watch: voice not sent: " + e);

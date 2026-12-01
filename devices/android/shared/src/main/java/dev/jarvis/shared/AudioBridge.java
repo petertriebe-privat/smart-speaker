@@ -230,9 +230,20 @@ public final class AudioBridge {
     // the remote plays later than the phone would (the Data Layer and its own buffer): its echo
     // gate stays shut that much longer after his voice
     private static final long REMOTE_LAG = 600;
+    // remotePlaying: the remote says his voice is audible there now (the watch's 'P' frames); the
+    // gate stays shut while it is and REMOTE_TAIL after, however early the phone sent the voice
+    private static final long REMOTE_TAIL = 300;
+    private volatile boolean remotePlaying;
+    private volatile long remoteQuietAt;
 
     public void setRemote(Remote r) {
         remote = r;
+        remotePlaying = false;
+    }
+
+    public void remotePlaying(boolean on) {
+        if (!on && remotePlaying) remoteQuietAt = System.currentTimeMillis();
+        remotePlaying = on;
     }
 
     // heardRemote: one frame (CHUNK samples, 16 kHz mono) of the remote's microphone. Gated like
@@ -528,7 +539,8 @@ public final class AudioBridge {
     // speaking: Jarvis' voice is audible now.
     private boolean speaking() {
         long now = System.currentTimeMillis();
-        return now - lastVoice <= PLAY_WINDOW + (remote != null ? REMOTE_LAG : 0) && now >= bargeUntil;
+        boolean remoteHeard = remote != null && (remotePlaying || now - remoteQuietAt <= REMOTE_TAIL);
+        return (now - lastVoice <= PLAY_WINDOW + (remote != null ? REMOTE_LAG : 0) || remoteHeard) && now >= bargeUntil;
     }
 
     private void gate(short[] chunk, int n) {

@@ -20,6 +20,7 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayDeque;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -30,11 +31,18 @@ import java.util.concurrent.TimeUnit;
 // the device has no Opus encoder; the receiver takes either.
 final class WatchAudio {
     private static final int RATE = OpusCodec.RATE, FRAME = OpusCodec.FRAME; // 20 ms
-    private static final int VOICE = 'A', MIC = 'M', OPUS = 'O', FLUSH = 'F';
-    // the microphone's queue to the channel: 10 frames (200 ms); a link that falls behind loses
-    // the oldest, so the phone never hears the user late. At most 3 frames go in one write.
-    private static final int MIC_QUEUE = 10, BATCH = 3;
-    private static final long STATS_MS = 10000;
+    private static final int VOICE = 'A', MIC = 'M', OPUS = 'O', FLUSH = 'F', PLAYING = 'P';
+    // The microphone's queue to the channel: 25 frames (500 ms); a link that falls behind loses the
+    // oldest, so the phone never hears the user late. A write over the Data Layer costs much the
+    // same for 3 frames as for 8 on Bluetooth: with 2-3 frames per write the link fell behind both
+    // ways (01.12.2026), so a write gathers GATHER_MS of frames (up to BATCH of a backlog).
+    private static final int MIC_QUEUE = 25, BATCH = 8;
+    private static final long GATHER_MS = 100, STATS_MS = 10000;
+    // His voice: played once PREBUFFER samples (300 ms) are here or the phrase has ended (no packet
+    // for PHRASE_END_MS); run dry, it waits for PREBUFFER again: the link's gaps pause his speech
+    // between words instead of cutting every syllable.
+    private static final int PREBUFFER = RATE * 3 / 10;
+    private static final long PHRASE_END_MS = 150;
 
     // level: the loudness heard or spoken now (0..1): the avatar pulses with it
     static volatile float level;
@@ -48,7 +56,15 @@ final class WatchAudio {
     private final Runnable ended;
     private final ArrayBlockingQueue<byte[]> mic = new ArrayBlockingQueue<>(MIC_QUEUE);
     private volatile int dropped, maxDepth; // since the last stats line
-    private int droppedAll;
+    private int droppedAll, writes;
+    private long writeMs, writeMax;
+    private final Object outLock = new Object();
+    private final long openedAt = SystemClock.uptimeMillis();
+    // his voice between the channel's reader and the speaker's thread, all under itself
+    private final ArrayDeque<short[]> voice = new ArrayDeque<>();
+    private int voiceQueued;
+    private long voiceAt;
+    private boolean voiceFlush;
 
     WatchAudio(Context ctx, ChannelClient.Channel channel, Runnable ended) {
         this.ctx = ctx.getApplicationContext();
@@ -85,6 +101,7 @@ final class WatchAudio {
             finish();
             return;
         }
+        Log.i(Phone.TAG, "audio channel ready after " + (SystemClock.uptimeMillis() - openedAt) + " ms");
         am.setMode(AudioManager.MODE_IN_COMMUNICATION);
         Thread rec = new Thread(this::record, "jarvis-watch-mic");
         rec.setDaemon(true);
@@ -92,10 +109,16 @@ final class WatchAudio {
         Thread send = new Thread(this::send, "jarvis-watch-send");
         send.setDaemon(true);
         send.start();
+        Thread spk = new Thread(this::speaker, "jarvis-watch-speaker");
+        spk.setDaemon(true);
+        spk.start();
         try {
-            play();
+            receive();
         } finally {
             running = false;
+            synchronized (voice) {
+                voice.notifyAll();
+            }
             am.setMode(AudioManager.MODE_NORMAL);
             finish();
         }
@@ -127,7 +150,7 @@ final class WatchAudio {
             r = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, Math.max(min, RATE));
             r.startRecording();
-            Log.i(Phone.TAG, "microphone open for the phone");
+            Log.i(Phone.TAG, "microphone open for the phone after " + (SystemClock.uptimeMillis() - openedAt) + " ms");
             short[] pcm = new short[FRAME];
             byte[] b = new byte[FRAME * 2];
             boolean burst = false; // dropping now: logged once per burst
@@ -181,11 +204,12 @@ final class WatchAudio {
         return drop;
     }
 
-    // send: the queued frames into the channel, two or three per write: one frame is waited for
-    // up to 25 ms to go with the first (fewer, larger writes; the queue's cap bounds the delay).
+    // send: the queued frames into the channel, GATHER_MS of them per write (up to BATCH when
+    // behind); the write times go into the stats line, the measure of the link.
     private void send() {
         ByteArrayOutputStream batch = new ByteArrayOutputStream(BATCH * 120);
         long statsAt = SystemClock.uptimeMillis();
+        boolean first = true;
         try {
             while (running) {
                 byte[] f = mic.poll(200, TimeUnit.MILLISECONDS);
@@ -194,26 +218,35 @@ final class WatchAudio {
                     statsAt = now;
                     droppedAll += dropped;
                     Log.i(Phone.TAG, "microphone link: queue " + mic.size() + "/" + MIC_QUEUE + " (at most "
-                            + maxDepth + "), dropped " + dropped + " frames in 10 s, " + droppedAll + " in all");
+                            + maxDepth + "), dropped " + dropped + " frames in 10 s, " + droppedAll + " in all; "
+                            + writes + " writes, " + (writes > 0 ? writeMs / writes : 0) + " ms each, at most "
+                            + writeMax + " ms");
                     dropped = 0;
                     maxDepth = 0;
+                    writes = 0;
+                    writeMs = 0;
+                    writeMax = 0;
                 }
                 if (f == null) continue;
                 batch.reset();
                 batch.write(f);
                 int k = 1;
-                if (mic.isEmpty()) {
-                    byte[] g = mic.poll(25, TimeUnit.MILLISECONDS);
-                    if (g != null) {
-                        batch.write(g);
-                        k++;
-                    }
+                for (long until = now + GATHER_MS; k < BATCH; k++) {
+                    long left = until - SystemClock.uptimeMillis();
+                    byte[] g = left > 0 ? mic.poll(left, TimeUnit.MILLISECONDS) : mic.poll();
+                    if (g == null) break;
+                    batch.write(g);
                 }
-                for (byte[] g; k < BATCH && (g = mic.poll()) != null; k++) batch.write(g);
-                OutputStream o = out;
-                if (o == null) break;
-                batch.writeTo(o);
-                o.flush();
+                long t = SystemClock.uptimeMillis();
+                if (!write(batch.toByteArray())) break;
+                long took = SystemClock.uptimeMillis() - t;
+                writes++;
+                writeMs += took;
+                writeMax = Math.max(writeMax, took);
+                if (first) {
+                    first = false;
+                    Log.i(Phone.TAG, "first microphone audio sent after " + (SystemClock.uptimeMillis() - openedAt) + " ms");
+                }
             }
         } catch (InterruptedException ignored) {
         } catch (IOException e) {
@@ -224,10 +257,88 @@ final class WatchAudio {
         }
     }
 
-    // play: Jarvis' voice from the phone, frames [type][length][payload]: Opus packets or PCM.
-    // Nothing is dropped here: speech the watch is behind on is still played (the AudioTrack's
-    // writes pace the channel); only an interruption (FLUSH) drops what is queued.
-    private void play() {
+    // write: frames to the phone (the microphone's sender and the speaker's state share the
+    // stream); false once it is closed.
+    private boolean write(byte[] f) throws IOException {
+        OutputStream o = out;
+        if (o == null) return false;
+        synchronized (outLock) {
+            o.write(f);
+            o.flush();
+        }
+        return true;
+    }
+
+    // playing: tells the phone whether his voice is audible on the watch now: its echo gate
+    // follows the watch's speaker, not what the phone has sent.
+    private void playing(boolean on) {
+        try {
+            write(new byte[]{(byte) PLAYING, 0, 1, (byte) (on ? 1 : 0)});
+        } catch (IOException e) {
+            if (running) Log.w(Phone.TAG, "playing state not sent: " + e);
+        }
+    }
+
+    // receive: Jarvis' voice from the phone, frames [type][length][payload]: Opus packets or
+    // PCM, decoded into the speaker's queue. Nothing is dropped here: speech the watch is behind
+    // on is still played; only an interruption (FLUSH) drops what is queued.
+    private void receive() {
+        byte[] buf = new byte[65535];
+        OpusCodec dec = null;
+        boolean told = false, first = true;
+        try (DataInputStream d = new DataInputStream(in)) {
+            while (running) {
+                int type = d.readUnsignedByte(), n = d.readUnsignedShort();
+                d.readFully(buf, 0, n);
+                short[] pcm;
+                if (type == OPUS) {
+                    if (dec == null) {
+                        dec = OpusCodec.decoder();
+                        if (dec == null) {
+                            Log.w(Phone.TAG, "no Opus decoder on this watch: his voice cannot be played");
+                            continue;
+                        }
+                        Log.i(Phone.TAG, "his voice from the phone as Opus (" + dec.name() + ")");
+                    }
+                    pcm = dec.decode(buf, 0, n);
+                } else if (type == VOICE) {
+                    if (!told) Log.i(Phone.TAG, "his voice from the phone as PCM");
+                    told = true;
+                    pcm = new short[n / 2];
+                    for (int i = 0; i < pcm.length; i++) pcm[i] = (short) ((buf[2 * i] & 0xff) | (buf[2 * i + 1] << 8));
+                } else if (type == FLUSH) {
+                    synchronized (voice) {
+                        voice.clear();
+                        voiceQueued = 0;
+                        voiceFlush = true;
+                        voice.notifyAll();
+                    }
+                    continue;
+                } else {
+                    continue;
+                }
+                if (pcm.length == 0) continue;
+                if (first) {
+                    first = false;
+                    Log.i(Phone.TAG, "his first voice after " + (SystemClock.uptimeMillis() - openedAt) + " ms");
+                }
+                synchronized (voice) {
+                    voice.add(pcm);
+                    voiceQueued += pcm.length;
+                    voiceAt = SystemClock.uptimeMillis();
+                    voice.notifyAll();
+                }
+            }
+        } catch (IOException e) {
+            if (running) Log.i(Phone.TAG, "the phone closed the audio: " + e);
+        } finally {
+            if (dec != null) dec.release();
+        }
+    }
+
+    // speaker: the queue to the AudioTrack with a jitter buffer (PREBUFFER), and the playing state
+    // to the phone. Its own thread: a track's blocking write never holds up the channel's reader.
+    private void speaker() {
         int min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioTrack track = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -238,47 +349,65 @@ final class WatchAudio {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build();
         track.play();
-        byte[] buf = new byte[65535];
-        OpusCodec dec = null;
-        boolean told = false;
-        try (DataInputStream d = new DataInputStream(in)) {
+        boolean buffering = true;
+        long written = 0; // samples written since the track's last flush
+        int rebuffers = 0;
+        try {
             while (running) {
-                int type = d.readUnsignedByte(), n = d.readUnsignedShort();
-                d.readFully(buf, 0, n);
-                if (type == OPUS) {
-                    if (dec == null) {
-                        dec = OpusCodec.decoder();
-                        if (dec == null) {
-                            Log.w(Phone.TAG, "no Opus decoder on this watch: his voice cannot be played");
-                            continue;
+                short[] p = null;
+                boolean flush = false, dry = false;
+                synchronized (voice) {
+                    while (running) {
+                        if (voiceFlush) {
+                            voiceFlush = false;
+                            flush = true;
+                            break;
                         }
-                        Log.i(Phone.TAG, "his voice from the phone as Opus (" + dec.name() + ")");
+                        long now = SystemClock.uptimeMillis();
+                        if (!voice.isEmpty() && (!buffering || voiceQueued >= PREBUFFER || now - voiceAt >= PHRASE_END_MS)) {
+                            p = voice.poll();
+                            voiceQueued -= p.length;
+                            break;
+                        }
+                        if (!buffering && voice.isEmpty() && written - (track.getPlaybackHeadPosition() & 0xffffffffL) <= 0) {
+                            buffering = true; // run dry: the phrase is over, or the link fell behind
+                            if (now - voiceAt < PHRASE_END_MS) rebuffers++;
+                            dry = true;
+                            break;
+                        }
+                        voice.wait(20);
                     }
-                    short[] pcm = dec.decode(buf, 0, n);
-                    track.write(pcm, 0, pcm.length);
-                    int peak = 0;
-                    for (short s : pcm) peak = Math.max(peak, Math.abs(s));
-                    level = Math.max(level * 0.6f, Math.min(1f, peak / 20000f));
-                } else if (type == VOICE) {
-                    if (!told) Log.i(Phone.TAG, "his voice from the phone as PCM");
-                    told = true;
-                    track.write(buf, 0, n & ~1);
-                    int peak = 0;
-                    for (int i = 0; i + 1 < n; i += 2) peak = Math.max(peak, Math.abs((short) ((buf[i] & 0xff) | (buf[i + 1] << 8))));
-                    level = Math.max(level * 0.6f, Math.min(1f, peak / 20000f));
-                } else if (type == FLUSH) {
+                }
+                if (dry) {
+                    playing(false); // outside the queue's lock: a slow write must not hold up the reader
+                    continue;
+                }
+                if (flush) {
                     track.pause();
                     track.flush();
                     track.play();
+                    written = 0;
+                    if (!buffering) playing(false);
+                    buffering = true;
+                    continue;
                 }
+                if (p == null) break;
+                if (buffering) {
+                    buffering = false;
+                    playing(true);
+                }
+                track.write(p, 0, p.length);
+                written += p.length;
+                int peak = 0;
+                for (short v : p) peak = Math.max(peak, Math.abs(v));
+                level = Math.max(level * 0.6f, Math.min(1f, peak / 20000f));
             }
-        } catch (IOException e) {
-            if (running) Log.i(Phone.TAG, "the phone closed the audio: " + e);
+        } catch (InterruptedException ignored) {
         } finally {
+            if (rebuffers > 0) Log.i(Phone.TAG, "his voice ran dry " + rebuffers + " times in the middle of speech");
             track.pause();
             track.flush();
             track.release();
-            if (dec != null) dec.release();
         }
     }
 }
