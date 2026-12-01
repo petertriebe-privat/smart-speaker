@@ -293,7 +293,8 @@ public final class WatchLink implements AudioBridge.Remote {
         int samples = AudioBridge.frameSamples();
         byte[] b = new byte[65535];
         short[] chunk = new short[samples];
-        int fill = 0;
+        int fill = 0, packets = 0, peak = 0, gated = 0, chunks = 0;
+        long got = 0, statsAt = 0;
         OpusCodec dec = null;
         boolean told = false, first = true;
         try (DataInputStream d = new DataInputStream(in)) {
@@ -327,9 +328,28 @@ public final class WatchLink implements AudioBridge.Remote {
                 } else {
                     continue;
                 }
+                long now = SystemClock.uptimeMillis();
+                if (statsAt == 0) statsAt = now;
+                packets++;
+                got += pcm.length;
+                for (short v : pcm) peak = Math.max(peak, Math.abs(v));
+                if (now - statsAt >= STATS_MS) {
+                    Log.i(Hud.TAG, String.format(java.util.Locale.ROOT, "watch: microphone link: %d packets, %.1f s of audio "
+                            + "in %.1f s, peak %.2f, %d of %d chunks gated (his voice on the watch: %s)", packets,
+                            got / (double) OpusCodec.RATE, (now - statsAt) / 1000.0, peak / 32768.0, gated, chunks,
+                            audio.remoteIsPlaying()));
+                    statsAt = now;
+                    packets = 0;
+                    got = 0;
+                    peak = 0;
+                    gated = 0;
+                    chunks = 0;
+                }
                 for (short v : pcm) {
                     chunk[fill++] = v;
                     if (fill == samples) {
+                        chunks++;
+                        if (audio.gateShut()) gated++;
                         audio.heardRemote(chunk);
                         chunk = new short[samples];
                         fill = 0;

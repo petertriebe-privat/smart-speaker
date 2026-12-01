@@ -241,6 +241,15 @@ public final class AudioBridge {
         remotePlaying = false;
     }
 
+    // remoteIsPlaying, gateShut: for the watch link's log
+    public boolean remoteIsPlaying() {
+        return remotePlaying;
+    }
+
+    public boolean gateShut() {
+        return speaking();
+    }
+
     public void remotePlaying(boolean on) {
         if (!on && remotePlaying) remoteQuietAt = System.currentTimeMillis();
         remotePlaying = on;
