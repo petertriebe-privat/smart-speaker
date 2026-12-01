@@ -57,6 +57,7 @@ final class WatchAudio {
     private final ArrayBlockingQueue<byte[]> mic = new ArrayBlockingQueue<>(MIC_QUEUE);
     private volatile int dropped, maxDepth; // since the last stats line
     private int droppedAll, writes;
+    private volatile int encLost; // frames the encoder could not take, in all
     private long writeMs, writeMax;
     private final Object outLock = new Object();
     private final long openedAt = SystemClock.uptimeMillis();
@@ -167,6 +168,7 @@ final class WatchAudio {
                 if (enc != null) {
                     try {
                         for (byte[] p : enc.encode(pcm)) burst = queue(frame(OPUS, p, p.length), burst);
+                        encLost = enc.lost();
                         continue;
                     } catch (RuntimeException e) {
                         Log.w(Phone.TAG, "Opus encoder failed, PCM from now on: " + e);
@@ -220,7 +222,7 @@ final class WatchAudio {
                     Log.i(Phone.TAG, "microphone link: queue " + mic.size() + "/" + MIC_QUEUE + " (at most "
                             + maxDepth + "), dropped " + dropped + " frames in 10 s, " + droppedAll + " in all; "
                             + writes + " writes, " + (writes > 0 ? writeMs / writes : 0) + " ms each, at most "
-                            + writeMax + " ms");
+                            + writeMax + " ms; the encoder lost " + encLost + " frames in all");
                     dropped = 0;
                     maxDepth = 0;
                     writes = 0;
@@ -332,7 +334,10 @@ final class WatchAudio {
         } catch (IOException e) {
             if (running) Log.i(Phone.TAG, "the phone closed the audio: " + e);
         } finally {
-            if (dec != null) dec.release();
+            if (dec != null) {
+                if (dec.lost() > 0) Log.w(Phone.TAG, "the decoder lost " + dec.lost() + " packets of his voice");
+                dec.release();
+            }
         }
     }
 

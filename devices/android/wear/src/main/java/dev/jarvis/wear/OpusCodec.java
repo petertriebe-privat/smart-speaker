@@ -22,6 +22,7 @@ final class OpusCodec {
     private static final int PRE_SKIP = 312;
     private static final long PRE_SKIP_NS = PRE_SKIP * 1_000_000_000L / 48000, SEEK_PREROLL_NS = 80_000_000L;
     private static final long WAIT_US = 10_000; // the first output after an input, at most
+    private static final long INPUT_WAIT_US = 200_000; // a free input buffer, at most
 
     private final MediaCodec codec;
     private final boolean encoder;
@@ -32,6 +33,7 @@ final class OpusCodec {
     private double phase;      // the decoder's resampling to RATE, carried over between packets
     private int prev;
     private boolean started;
+    private int lost;
 
     private OpusCodec(MediaCodec codec, boolean encoder) {
         this.codec = codec;
@@ -96,7 +98,7 @@ final class OpusCodec {
     List<byte[]> encode(short[] pcm) {
         List<byte[]> out = new ArrayList<>(2);
         if (!encoder) return out;
-        int i = codec.dequeueInputBuffer(WAIT_US);
+        int i = input(out, null);
         if (i >= 0) {
             ByteBuffer in = codec.getInputBuffer(i);
             in.clear();
@@ -111,7 +113,8 @@ final class OpusCodec {
     // decode: one Opus packet in; the samples ready so far out, 16 kHz mono.
     short[] decode(byte[] packet, int off, int n) {
         if (encoder) return new short[0];
-        int i = codec.dequeueInputBuffer(WAIT_US);
+        ShortList pcm = new ShortList();
+        int i = input(null, pcm);
         if (i >= 0) {
             ByteBuffer in = codec.getInputBuffer(i);
             in.clear();
@@ -119,9 +122,28 @@ final class OpusCodec {
             codec.queueInputBuffer(i, 0, n, pts, 0);
             pts += FRAME * 1_000_000L / RATE;
         }
-        ShortList pcm = new ShortList();
         drain(null, pcm, WAIT_US);
         return pcm.toArray();
+    }
+
+    // input: a free input buffer. While the codec holds them all, what it has ready is taken
+    // out (into packets or pcm) and the input waited for again, up to INPUT_WAIT_US: a frame went
+    // lost whenever the codec was not ready within 10 ms, on the watch three of four (01.12.2026:
+    // 2.5 s of its microphone in 10 s, his voice stuttering). -1 and the frame counted as lost
+    // only after that.
+    private int input(List<byte[]> packets, ShortList pcm) {
+        for (long waited = 0; waited < INPUT_WAIT_US; waited += WAIT_US) {
+            int i = codec.dequeueInputBuffer(WAIT_US);
+            if (i >= 0) return i;
+            drain(packets, pcm, 0);
+        }
+        lost++;
+        return -1;
+    }
+
+    // lost: frames the codec could not take (for the link's log)
+    int lost() {
+        return lost;
     }
 
     // drain: what the codec has ready; the first output waited for at most wait us.

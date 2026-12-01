@@ -362,7 +362,10 @@ public final class WatchLink implements AudioBridge.Remote {
                 main.post(this::end); // the watch went away (closed, out of reach)
             }
         } finally {
-            if (dec != null) dec.release();
+            if (dec != null) {
+                if (dec.lost() > 0) Log.w(Hud.TAG, "watch: the decoder lost " + dec.lost() + " microphone packets");
+                dec.release();
+            }
         }
     }
 
