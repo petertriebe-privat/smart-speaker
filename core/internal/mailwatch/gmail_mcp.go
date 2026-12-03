@@ -19,6 +19,7 @@ import (
 //
 //	GET  messages?q=...          search_threads (the messages of the matching threads, at most 5 each)
 //	GET  messages/<id>?format=   get_message (MINIMAL for the preview, PLAIN_TEXT for the text)
+//	                             (these two only with gmailReadOverMCP: off, they stay on REST)
 //	GET  labels                  list_labels
 //	POST labels                  create_label
 //	POST messages/batchModify    update_message_labels, one call per message
@@ -38,6 +39,14 @@ var (
 	errNeedsMCP  = errors.New("needs the MCP server")
 )
 
+// gmailReadOverMCP: search and reading go over the MCP server too. Off: Google's Gmail MCP server
+// gives mail content only to a client with form elicitation, an approval by the user for each
+// read (2026-12-03: on /mcp/v1self search_threads moves every thread into omittedContent with
+// DATA_PROTECTION_POLICY, get_message and get_thread answer -32021 "requires user confirmation"
+// with requiredCapabilities elicitation.form). A spoken search cannot ask for that, so they stay
+// on REST; labels, sorting and the trash go over MCP. A variable for the tests.
+var gmailReadOverMCP = false
+
 // gmailKind: which MCP tool serves the REST call ("" = none).
 func gmailKind(method, route string, params url.Values) string {
 	id, verb, nested := strings.Cut(strings.TrimPrefix(route, "messages/"), "/")
@@ -51,6 +60,8 @@ func gmailKind(method, route string, params url.Values) string {
 		return "modify"
 	case isMessage && nested && method == "POST" && (verb == "trash" || verb == "untrash"):
 		return "trash"
+	case !gmailReadOverMCP:
+		return ""
 	case route == "messages" && method == "GET":
 		return "search"
 	case isMessage && !nested && method == "GET" &&

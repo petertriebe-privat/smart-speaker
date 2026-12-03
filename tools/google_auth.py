@@ -99,7 +99,12 @@ def mcp_check(token):
         with urllib.request.urlopen(req, timeout=30) as r:
             text = r.read().decode(errors="replace")
     except urllib.error.HTTPError as e:
-        return f"Fehler {e.code}: {e.read().decode(errors='replace')[:300]}"
+        text = e.read().decode(errors="replace")
+        if e.code == 403 and '"tools"' in text:
+            # the tool list comes with 403 while the project has the MCP API disabled
+            return ("Fehler 403: die MCP-APIs sind im Cloud-Projekt nicht aktiviert (calendarmcp, "
+                    "tasksmcp, gmailmcp, sheetsmcp, drivemcp: devices/echo/docs/23-google-mcp.md)")
+        return f"Fehler {e.code}: {text[:300]}"
     except OSError as e:
         return f"nicht erreichbar: {e}"
     return "ok ({} Werkzeuge)".format(text.count('"name"'))

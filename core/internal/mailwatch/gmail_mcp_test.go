@@ -77,8 +77,29 @@ func gmailService(t *testing.T) (*Service, *gmailFake) {
 	return &Service{Google: a}, f
 }
 
+// Search and reading stay on REST: Google's Gmail MCP server withholds mail content from a client
+// without form elicitation (gmailReadOverMCP).
+func TestGmailReadStaysOnREST(t *testing.T) {
+	s, f := gmailService(t)
+	box := Mailbox{Label: "Gmail", Host: "gmail"}
+	ctx := context.Background()
+	s.gmailSearch(ctx, box, "rechnung", 30)
+	s.gmailMessage(ctx, box, "m1", 1000)
+	if n := len(f.args["search_threads"]) + len(f.args["get_message"]); n != 0 {
+		t.Errorf("reading went to the MCP server: %v", f.calls)
+	}
+	if _, err := s.gmailModify(ctx, box, []string{"m1"}, "Label_7", "INBOX"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.args["update_message_labels"]) != 1 {
+		t.Errorf("labels not over MCP: %v", f.calls)
+	}
+}
+
 // The admin's Gmail: search, reading and labels over the MCP server, in the REST shape.
 func TestGmailOverMCP(t *testing.T) {
+	gmailReadOverMCP = true
+	t.Cleanup(func() { gmailReadOverMCP = false })
 	s, f := gmailService(t)
 	box := Mailbox{Label: "Gmail", Host: "gmail"}
 	ctx := context.Background()
