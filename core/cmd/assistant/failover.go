@@ -38,7 +38,7 @@ import (
 //     before any poller starts. While running, the same rule demotes it.
 //   - ctl primary moves the role by hand: the primary hands its state over and restarts as
 //     secondary, this one restarts as primary.
-//   - The primary tells the admin after a takeover and when another Echo is missing for long.
+//   - The primary tells the admin after a takeover and when another always-on device is missing for long.
 
 const (
 	settleFor     = 7 * time.Second
@@ -135,7 +135,7 @@ func (d *device) watchRole() {
 		return
 	}
 	lastPrimary, lastMirror, epoch := time.Now(), time.Time{}, d.cfg.Settings.Epoch
-	known := map[string]time.Time{}
+	known := map[string]seenPeer{}
 	reported := map[string]bool{}
 	for range time.Tick(5 * time.Second) {
 		s := d.cfg.Settings
@@ -175,19 +175,33 @@ func (d *device) watchRole() {
 	}
 }
 
-// reportMissing: the primary tells the admin once when an Echo it knew is gone for long.
-func (d *device) reportMissing(known map[string]time.Time, reported map[string]bool) {
-	for _, p := range d.peers.Alive() {
+// seenPeer: what the primary knows of a device it has heard from.
+type seenPeer struct {
+	At     time.Time
+	Mobile bool // not meant to be always on (phone, Fire TV stick): never reported
+}
+
+// reportMissing: the primary tells the admin once when a device meant to be always on (an Echo,
+// the M5) it knew is gone for long.
+func (d *device) reportMissing(known map[string]seenPeer, reported map[string]bool) {
+	checkMissing(d.peers.Alive(), known, reported, time.Now(), d.tellAdmin)
+}
+
+// checkMissing: the phone sleeps in doze and changes networks, a Fire TV stick sleeps with the
+// TV: their heartbeats say mobile and a gap is normal, not a fault. Old devices send no such
+// flag and are reported as before.
+func checkMissing(alive []peer.Peer, known map[string]seenPeer, reported map[string]bool, now time.Time, tell func(string)) {
+	for _, p := range alive {
 		if reported[p.Name] {
 			log.Printf("[Failover] %s is back", p.Name)
 		}
-		known[p.Name], reported[p.Name] = p.Seen, false
+		known[p.Name], reported[p.Name] = seenPeer{At: p.Seen, Mobile: p.Mobile}, false
 	}
-	for name, seen := range known {
-		if !reported[name] && time.Since(seen) > missingAfter {
+	for name, k := range known {
+		if !k.Mobile && !reported[name] && now.Sub(k.At) > missingAfter {
 			reported[name] = true
-			d.tellAdmin(fmt.Sprintf(prompts.Name()+": Der Echo „%s“ meldet sich seit %d Minuten nicht mehr.", name,
-				int(time.Since(seen).Minutes())))
+			tell(fmt.Sprintf(prompts.Name()+": Das Gerät „%s“ meldet sich seit %d Minuten nicht mehr.", name,
+				int(now.Sub(k.At).Minutes())))
 		}
 	}
 }
