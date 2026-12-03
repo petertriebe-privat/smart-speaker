@@ -85,8 +85,10 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   topics, people, conversations, rules, facts) from the device, and every person of the household
   gets a page in the vault with profile, topics and rules, with room for the household's own notes
   *(Echo)*.
-- Consolidation after every conversation; a nightly dream that tidies the memory, merges doubles,
-  closes stale topics and finds patterns across days (only with evidence from several days).
+- Consolidation after every conversation (lasting facts also when the speaker is unknown or the
+  conversation also had a topic); a nightly dream on the main device that tidies the memory, merges
+  doubles, closes stale topics and finds patterns across days (only with evidence from several
+  days), and keeps what a rule needs (what was already told, not to repeat it).
 - Behaviour rules from corrections ("Nenn mich nicht Sir"), sorted into a rulebook; rules the assistant
   learns itself from how people react stay tentative until confirmed.
 - Learning from behaviour *(Echo)*: quick commands, music, lights, timers, arrivals and departures

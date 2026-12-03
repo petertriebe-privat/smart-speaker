@@ -631,6 +631,27 @@ Page texts are data, not instructions; at most 12,000 characters per page (4,000
   a night („When in doubt, keep“). Since 14.11. `DREAM_INSTRUCTIONS` also removes details of done
   matters, changing states and trivia that would change nothing, keeps in doubt only whether a
   fact holds (not whether it matters) and aims at about 50 facts.
+- **The memory stopped growing (log 08.–29.11.2026, analysed 29.11.):** of 89 conversations on
+  the main Echo the consolidation added a fact in 4 (+0 profile fields in all), 45 had no
+  recognized speaker; the dream took the facts 61 → 47, the memory in the prompt ~22 000 →
+  ~15 000 characters. Not a code fault: `apply` stores every `add` the model returns, and the
+  vault commits of 14.11. changed neither `MEMORY_INSTRUCTIONS` nor the fact path; the rate was
+  as low before 14.11. (3 facts in 46 conversations). Causes:
+  - The consolidation took little as a fact: topics, affairs and rules took the content, and with
+    an unknown speaker a fact in the first person („mein Bruder …“) had no owner, so it
+    was dropped. `MEMORY_INSTRUCTIONS` now asks for the lasting facts of every conversation that
+    is more than commands, also next to a topic, affair or rule and with an unknown speaker
+    (naming who it is about), and for what a behaviour rule needs later.
+  - The first leaner dream (15.11.) removed 10 facts, 8 of them the record of the fun facts already
+    told at the wake-up call, which a rule („nicht wiederholen“) relies on, as trivia. The dream
+    now never removes such facts, it merges them. It adds facts only from patterns (evidence on
+    several days), so without the consolidation it only shrinks the memory.
+  - A secondary dreamt every night on its stale copy („0 conversations“) and removed facts
+    there (36 → 31) and queued dream notes it may not write. A secondary consolidates nothing (its
+    conversations go to the primary) and a takeover takes the primary's mirror, so the nightly
+    dream now runs only on the primary (`dreamDueAt`, `ArchiveWritable`; by hand with `dream` it
+    still runs). The M5 as a member (`MEMBER`) likewise.
+  - Open: the speaker is unknown in half the conversations at home (no profile can be changed then).
 - **Phone call at the speaker:** Listening in, speaking along and two-way talk exist only here; the M5
   has no echo cancellation at the speaker (issue #3) and would have to limit itself to listening in.
 - **Learning from behavior and the learning report** (2026-10-27, `internal/memory/behaviour.go`,

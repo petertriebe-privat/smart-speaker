@@ -386,7 +386,9 @@ bool dreamDue()
 {
     if (!idle || !mounted || int32_t(millis() - retryAt) < 0) return false;
     if (requested) return true;
-    if (!timeutil::synced()) return false;
+    // A member's memory is the leader's (its conversations go there): the local copy is stale,
+    // and a nightly dream on it only removed facts from it (as the Echo's secondaries did).
+    if (MEMBER || !timeutil::synced()) return false;
     const time_t now = time(nullptr);
     struct tm local;
     localtime_r(&now, &local);
