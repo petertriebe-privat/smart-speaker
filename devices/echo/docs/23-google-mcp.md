@@ -13,11 +13,14 @@ Code: `core/internal/google/workspace.go` (login, endpoints, `Workspace.Call`),
 and token endpoint: `google/workspace_test.go`, `mailwatch/gmail_mcp_test.go`,
 `mcpservers/google_auth_test.go`. Status 2026-11-29: built and unit-tested only. **First login
 2026-12-03** (agentic Desktop client, `ctl tool` on an Echo): `list_events` (all calendars),
-the whole to-do cycle (`add_todo`, `list_todos`, complete, reopen, delete) and `find_contact` work
-over MCP. **Approvals:** Google's servers refuse some tools on v1self with JSON-RPC `-32021`
+the whole to-do cycle (`add_todo`, `list_todos`, complete, reopen, delete) work over MCP; events
+created, changed and deleted (timed and all day) and the Gmail search work over REST (below).
+People `search_contacts` takes `query` and `maxResults` and gives names only (`results[].name`),
+no numbers or addresses: `find_contact` stays on REST while that is allowed.
+**Approvals:** Google's servers refuse some tools on v1self with JSON-RPC `-32021`
 ("This action requires user confirmation, which this client does not support",
 `requiredCapabilities: elicitation.form`), contrary to the docs that v1self leaves those tools
-out: Calendar `create_event`, Gmail `get_message` and `get_thread`; Gmail `search_threads`
+out: Calendar `create_event` and `update_event`, Gmail `get_message` and `get_thread`; Gmail `search_threads`
 answers with no threads and `omittedContent` `DATA_PROTECTION_POLICY` (only the view
 `THREAD_VIEW_IDS_ONLY` gives the ids). A spoken conversation cannot give that approval, so
 (`google.ErrNeedsApproval`, `RESTInstead`): a tool answered `-32021` did nothing, the feature goes
@@ -97,7 +100,7 @@ unchanged); only the backend changes.
 | a missing task list (add_todo, the assistant's own list) | **REST** | no MCP tool makes a list; found again by title over MCP |
 | `read_sheet`, `add_sheet_row`, `update_sheet_row` | sheets `get_values`, `append_values`, `update_values` | no `valueInputOption`: whether input is parsed as USER_ENTERED is *unverified*; `updatedRange` of the append answer *unverified* (a flat one is read too) |
 | finding a sheet, making one, `delete_sheet` | **REST** (Drive folder) | the folder `<assistant>/Tabellen` is the assistant's storage, see Drive below |
-| `find_contact` | people `search_contacts` | argument `query` and the answer's shape *unverified*: REST shape and a flat one are read; REST fallback while allowed |
+| `find_contact` | **REST** while allowed, then people `search_contacts` | `query`, `maxResults`; the answer has names only (`results[].name`, 2026-12-03), so REST while it is allowed |
 | `search_private_mail`, `read_private_mail` (the admin's own Gmail) | **REST** (`gmailReadOverMCP` off: Google withholds mail content without an approval) | the mapping below is kept for when approvals work |
 | sorting, labels, trash (the admin's own Gmail) | gmail `search_threads`, `get_message` (MINIMAL / PLAIN_TEXT), `list_labels`, `create_label`, `update_message_labels`, `trash_message`, `untrash_message` | mapped inside `gmailDo`: callers unchanged. Search returns the messages of the matching threads (at most 5 per thread, drafts left out). `get_message` has no headers but From/To/Subject/date: the "mailing list" and "automatic" hints are lost over MCP. `batchModify` becomes one call per message. `trash_message` on v1self *unverified* |
 | MCP servers in `mcp.json` | any hosted Workspace MCP server | `connect_mcp_server` with a `https://*.googleapis.com` URL and no token sets `"auth": "google"`; the token is only ever sent to `*.googleapis.com` |

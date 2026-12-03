@@ -8,14 +8,14 @@ import (
 // elicitation). Its tools are read only (get_user_profile, search_contacts,
 // search_directory_people): birthdays over all contacts, saving and deleting contacts and the
 // caller directory (all connections with their numbers) stay on REST (the REST client).
-// search_contacts' schema is not published: the argument "query" and the answer's shape are
-// unverified; the answer is read in the REST shape (results[].person with names, phoneNumbers,
-// emailAddresses, birthdays) and in a flat one (displayName, phoneNumbers / emailAddresses as
-// texts). While REST is allowed a failing MCP search falls back to it (contacts.go).
+// search_contacts takes "query" and "maxResults" (at most 30) and answers, as seen 2026-12-03,
+// results[] with only "name" (the display name): no numbers, addresses or birthdays. So
+// find_contact uses it only once REST is no longer allowed (contacts.go); the answer is also read
+// in the REST shape (results[].person with names, phoneNumbers ...) and a flat one (displayName).
 
 // mcpFindContact: the text of find_contact.
 func mcpFindContact(ws *Workspace, query string) (string, error) {
-	answer, err := ws.mcpCall("people", "search_contacts", map[string]any{"query": query, "pageSize": 10})
+	answer, err := ws.mcpCall("people", "search_contacts", map[string]any{"query": query, "maxResults": 10})
 	if err != nil {
 		return "", err
 	}
@@ -32,6 +32,9 @@ func mcpFindContact(ws *Workspace, query string) (string, error) {
 		name := digS(person, "names", 0, "displayName")
 		if name == "" {
 			name = digS(person, "displayName")
+		}
+		if name == "" && !strings.HasPrefix(digS(person, "name"), "people/") { // the answer seen
+			name = digS(person, "name")
 		}
 		if name == "" {
 			name = "(no name)"

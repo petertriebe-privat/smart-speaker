@@ -351,6 +351,29 @@ func TestApprovalGoesToREST(t *testing.T) {
 	}
 }
 
+// The People MCP server's search gives names only: find_contact stays on REST while allowed;
+// the MCP answer as seen (results[].name) is read.
+func TestContactSearchMCP(t *testing.T) {
+	a, f, _, _ := agentAccount(t, map[string]func(map[string]any) any{
+		"search_contacts": func(map[string]any) any {
+			return map[string]any{"results": []any{map[string]any{"name": "Anna Beispiel"}}}
+		},
+	})
+	if restAllowed(time.Now()) {
+		a.findContact(map[string]any{"name": "Anna"}, tools.Context{})
+		if f.last("search_contacts") != nil {
+			t.Error("find_contact went to the MCP server while REST is allowed")
+		}
+	}
+	text, err := mcpFindContact(a.ws, "Anna")
+	if err != nil || !strings.Contains(text, "- Anna Beispiel") {
+		t.Errorf("%q %v", text, err)
+	}
+	if args := f.last("search_contacts"); args["query"] != "Anna" || args["maxResults"] != 10.0 {
+		t.Errorf("args %v", args)
+	}
+}
+
 func TestRESTFallback(t *testing.T) {
 	store.Dir = t.TempDir()
 	a := New(Credentials{ClientID: "c", ClientSecret: "s", RefreshToken: "r",

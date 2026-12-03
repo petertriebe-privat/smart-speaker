@@ -83,17 +83,16 @@ func (a *Account) findContact(args map[string]any, _ tools.Context) string {
 	if query == "" {
 		return "Error: name missing"
 	}
+	// Over MCP only once REST is no longer allowed: its search_contacts gives names only, no
+	// numbers or addresses (2026-12-03, contacts_mcp.go).
 	if ws, err := a.workspace(); err != nil {
 		return err.Error()
-	} else if ws != nil {
+	} else if ws != nil && !restAllowed(time.Now()) {
 		text, err := mcpFindContact(ws, query)
-		if err == nil {
-			return text
-		}
-		if !restAllowed(time.Now()) {
+		if err != nil {
 			return err.Error()
 		}
-		log.Printf("[Google] contact search over MCP failed, REST instead: %v", err) // its schema is unverified
+		return text
 	}
 	ctx, cancel := callContext()
 	defer cancel()
