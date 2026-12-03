@@ -88,7 +88,7 @@ constexpr bool INBOUND = JARVIS_INBOUND && !MEMBER;
 // --- GPT Live (voice conversation) ----------------------------------------
 constexpr const char* LIVE_HOST = "api.openai.com";
 constexpr const char* LIVE_PATH = "/v1/live/sessions";
-constexpr const char* LIVE_MODEL = "gpt-live-1";
+constexpr const char* LIVE_MODEL = "gpt-live-1.1";
 constexpr const char* LIVE_VOICE = "cedar";
 // The assistant's cheekiness by default (shared/prompts/persona.h): 0 polite, 1 dry, 2 cheeky, 3 biting. Per
 // person: people register (set_humor); children are talked to child-friendly.

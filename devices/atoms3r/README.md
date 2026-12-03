@@ -52,7 +52,7 @@ settings stay empty.
 
 | Service | Used for | Cost |
 |---|---|---|
-| OpenAI | GPT Live (`gpt-live-1`) for the voice, `gpt-6-luna` as backend model, images | GPT Live bills **every second a session is open** (about $3/hour, silence included); the device only connects while you talk. Memory consolidation ~0.04 ct per conversation |
+| OpenAI | GPT Live (`gpt-live-1.1`) for the voice, `gpt-6-luna` as backend model, images | GPT Live bills **every second a session is open** (about $3/hour, silence included); the device only connects while you talk. Memory consolidation ~0.04 ct per conversation |
 | Home Assistant | Smart home, presence, automations | — |
 | Telegram bot | Chat from the phone | free |
 | WhatsApp Business Platform + Cloudflare | Chat from the phone on a number of its own ([whatsapp-relay/](../../services/whatsapp-relay/) receives Meta's webhook) | answers within 24 h of a message are free; Cloudflare's free plan |

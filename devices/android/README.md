@@ -8,6 +8,10 @@ The Android apps of Jarvis (#108, #75), one Gradle build:
 | `firetv/` | The Fire TV app: the screen of every Jarvis device, and with `--core` a Jarvis of its own |
 | `phone/` | The phone app (#75): a Jarvis of its own with the HUD upright and Jarvis' button ([below](#the-phone-app)) |
 
+Both apps use GPT-Live 1.1 (`gpt-live-1.1`) through the shared Go core when running in GPT Live
+mode. The Fire TV's other selectable speech modes and the phone's Realtime push-to-talk mode
+are unchanged.
+
 The Fire TV app does two things:
 
 1. **Screen for every Jarvis.** Any Jarvis device (an Echo, the stick itself) sends cards over MQTT

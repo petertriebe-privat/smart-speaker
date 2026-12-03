@@ -94,7 +94,7 @@ Google services [google.md](google.md); for the planned Android app [mobile.md](
 
 ## The GPT Live session
 
-- `gpt-live-1` over a WebSocket; web search runs in the hosted delegation. A session costs
+- `gpt-live-1.1` over a WebSocket; web search runs in the hosted delegation. A session costs
   **$0.05 per minute it is open**, silence included — so there is no always-open session.
 - **Pacing:** audio arrives in real time, 100 ms packets (2400 samples), silence included; there
   are no timestamps over WebSocket. Consequences: nothing local has to be discarded on an
