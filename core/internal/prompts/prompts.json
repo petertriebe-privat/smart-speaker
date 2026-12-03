@@ -116,6 +116,7 @@
  "LIVE_PHONE_CALLING": "- You called the user yourself. Occasion:",
  "LIVE_PHONE_GREETING": "You just answered a call. Speak up now with a short sentence, something like „{{ASSISTANT_NAME}} hier, was kann ich für Sie tun, Sir?“, then wait.",
  "LIVE_PHONE_HINT": "# Phone call\n- This conversation is a phone call: the user calls you, mostly while out, and is not at the speaker at home. The line sounds worse; ask again if you did not understand something for sure.\n",
+ "LIVE_PROMISE_NUDGE": "System note, not from the user: you promised to look something up, but nothing was looked up and the user is waiting. Delegate the exact task now; if it cannot be done, say so in one sentence.",
  "LIVE_RESUME_AFTER_FILTER": "Your last conversation with the user was cut off a moment ago: the provider's content filter stopped your answer mid-sentence, most likely by mistake. Say very briefly that you were cut off, and ask whether to go on where you were (you do not know the last words; the user does).",
  "LIVE_SPEAKER_AGAIN": "System note, not from the user: still no answer (attempt {n}). Address the user again, a bit more insistent each time and worded differently, one or two short sentences, and ask them to answer; then wait.",
  "LIVE_SPEAKER_CALLING": "# This conversation\n- The user did NOT wake you: you speak up at the speaker at home on your own, they may be asleep or busy. If your notes do not say who it is, you do not know who is in the room: address them without a name and find out from the conversation.\n",

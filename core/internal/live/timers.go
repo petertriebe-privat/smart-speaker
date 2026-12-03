@@ -149,9 +149,11 @@ func (s *Session) nudgeIfClaimed(now time.Time) {
 	// three times while the user was still speaking, 18.10.2026)
 	said := s.assistantSaid.String()
 	// a promise to come back ("Gleich hab ich's, einen Moment") without a delegation in this turn
-	// is no answer either: 20.10.2026 the assistant said it and the session ended in silence (#73); with
-	// a delegation the backend answers (no tool needed)
-	promise := promised.MatchString(said) && !s.delegatedTurn
+	// is no answer either: 20.10.2026 the assistant said it and the session ended in silence (#73).
+	// A delegation that is over and only brought the promise back is none either ("Ich schaue mir
+	// das eben an... Hmm..." from the backend, no tool, the session ended in silence three times,
+	// 28.11.2026): what counts is the end of what was said, while nothing runs (s.working below).
+	promise := promisePending(said)
 	needed := strings.TrimSpace(said) != "" && (claimed.MatchString(said) || promise || s.turnAction >= refereeSure)
 	// A delegation is not enough: the backend said "Erledigt, die Musik ist aus" without calling a
 	// tool (18.10.2026). What counts is a tool that ran in this turn.
@@ -168,8 +170,11 @@ func (s *Session) nudgeIfClaimed(now time.Time) {
 	}
 	log.Printf("[Nudge] announced, nothing done (delegated %v): %.120q", delegated, said)
 	if s.hooks.Unfulfilled == nil {
-		if !delegated {
+		switch {
+		case !delegated:
 			s.Commentary(prompts.Text("LIVE_DELEGATE_NUDGE"))
+		case promise:
+			s.Commentary(prompts.Text("LIVE_PROMISE_NUDGE"))
 		}
 		return
 	}
@@ -187,10 +192,26 @@ func (s *Session) nudgeIfClaimed(now time.Time) {
 			s.Commentary(note)
 			return
 		}
-		if !delegated { // the reminder is about delegating; a delegation that did nothing has no fix here
+		switch {
+		case !delegated:
 			s.Commentary(prompts.Text("LIVE_DELEGATE_NUDGE"))
+		case promise: // the delegation came back with the promise only: the user still waits
+			s.Commentary(prompts.Text("LIVE_PROMISE_NUDGE"))
 		}
 	}()
+}
+
+// promiseTail: how much of the end of what was said counts for a pending promise; a promise
+// further back was kept by the answer after it.
+const promiseTail = 160
+
+// promisePending: what the assistant said ends with a promise to come back ("Ich schaue mir das
+// eben an... Hmm...").
+func promisePending(said string) bool {
+	if len(said) > promiseTail {
+		said = strings.ToValidUTF8(said[len(said)-promiseTail:], "")
+	}
+	return promised.MatchString(said)
 }
 
 // acknowledgeIfSilent: after the button the user goes on talking -> no clip (it would cover
@@ -396,6 +417,9 @@ func (s *Session) hangUpWhenQuiet(now time.Time) {
 	pending := len(s.notices) > 0
 	endRequested := s.endRequested
 	working := s.working
+	// he promised to come back and nothing ran: the user waits for him, not the other way round
+	// (the nudge reminds him; 28.11.2026 the session ended 10 s after "Ich schaue mir das an")
+	promise := !userLast && !s.toolTurn && promisePending(s.assistantSaid.String())
 	s.mu.Unlock()
 
 	// News still pending: the model hears it before the conversation may end.
@@ -449,7 +473,7 @@ func (s *Session) hangUpWhenQuiet(now time.Time) {
 		limit = conferenceIdle
 	case s.Request().Phone:
 		limit = phoneIdleTimeout
-	case userLast:
+	case userLast, promise:
 		limit = answerTimeout
 	}
 	s.mu.Lock()
