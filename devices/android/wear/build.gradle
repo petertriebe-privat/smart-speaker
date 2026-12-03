@@ -7,7 +7,7 @@ plugins {
 // headset, else the watch's microphone and speaker over the Data Layer). No core on the watch.
 android {
     namespace 'dev.jarvis.wear'
-    compileSdk 34
+    compileSdk 35 // androidx.wear.tiles 1.6 needs 35 to compile against; targetSdk stays
 
     defaultConfig {
         // The Data Layer connects only apps with the same package name and signing key: the
@@ -36,10 +36,10 @@ android {
 }
 
 dependencies {
-    implementation 'com.google.android.gms:play-services-wearable:18.2.0'
-    implementation 'androidx.wear.tiles:tiles:1.4.1'
-    implementation 'androidx.wear.protolayout:protolayout:1.2.1'
-    implementation 'androidx.wear.protolayout:protolayout-expression:1.2.1'
-    implementation 'androidx.wear.watchface:watchface-complications-data-source:1.2.1'
+    implementation 'com.google.android.gms:play-services-wearable:20.0.1'
+    implementation 'androidx.wear.tiles:tiles:1.6.2'
+    implementation 'androidx.wear.protolayout:protolayout:1.4.2'
+    implementation 'androidx.wear.protolayout:protolayout-expression:1.4.2'
+    implementation 'androidx.wear.watchface:watchface-complications-data-source:1.3.0'
     implementation 'androidx.concurrent:concurrent-futures:1.2.0'
 }
