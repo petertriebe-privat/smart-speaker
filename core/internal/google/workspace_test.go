@@ -22,6 +22,7 @@ type fakeMCP struct {
 	calls    []fakeCall
 	reject   map[string]bool
 	bearers  []string
+	approval map[string]bool // tools answered as Google does when it wants the user's approval
 }
 
 type fakeCall struct {
@@ -57,7 +58,16 @@ func (f *fakeMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.calls = append(f.calls, fakeCall{req.Params.Name, req.Params.Arguments})
 		h := f.handlers[req.Params.Name]
+		approval := f.approval[req.Params.Name]
 		f.mu.Unlock()
+		if approval { // as calendarmcp's v1self answered create_event on 2026-12-03
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(400)
+			w.Write([]byte(`{"error":{"code":-32021,"data":{"requiredCapabilities":{"elicitation":{"form":{}}}},` +
+				`"message":"Action could not be completed. This action requires user confirmation, which this client does not support."},` +
+				`"id":1,"jsonrpc":"2.0"}`))
+			return
+		}
 		if h == nil {
 			result = map[string]any{"isError": true, "content": []any{map[string]any{"type": "text", "text": "unknown tool"}}}
 			break
@@ -114,7 +124,7 @@ func agentAccount(t *testing.T, handlers map[string]func(map[string]any) any) (*
 	}
 	oldLocal := time.Local
 	time.Local = berlin
-	f := &fakeMCP{handlers: handlers, reject: map[string]bool{}}
+	f := &fakeMCP{handlers: handlers, reject: map[string]bool{}, approval: map[string]bool{}}
 	tokens := &fakeTokens{}
 	mcpServer, tokenServer := httptest.NewServer(f), httptest.NewServer(tokens)
 	oldTokenURL := tokenURL
@@ -280,6 +290,67 @@ func TestSheetsMCP(t *testing.T) {
 }
 
 // Without an agent login everything stays on REST until GOOGLE_REST_UNTIL; after it, not.
+// A tool that wants the user's approval (-32021) did nothing: the feature goes over REST while
+// that is allowed, and the tool is not asked again.
+func TestApprovalGoesToREST(t *testing.T) {
+	if !restAllowed(time.Now()) {
+		t.Skip("after GOOGLE_REST_UNTIL")
+	}
+	a, f, _, drive := agentAccount(t, map[string]func(map[string]any) any{
+		"get_event": func(args map[string]any) any {
+			return map[string]any{"id": args["eventId"], "summary": "Friseur",
+				"start": map[string]any{"dateTime": "2026-12-03T10:00:00+01:00"}, "end": map[string]any{"dateTime": "2026-12-03T10:30:00+01:00"}}
+		},
+	})
+	f.approval["create_event"], f.approval["update_event"], f.approval["append_values"] = true, true, true
+	count := func(tool string) (n int) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, c := range f.calls {
+			if c.tool == tool {
+				n++
+			}
+		}
+		return n
+	}
+	restCalls := func() string {
+		drive.mu.Lock()
+		defer drive.mu.Unlock()
+		return strings.Join(drive.other, ", ")
+	}
+
+	for range 2 {
+		out := a.createEvent(map[string]any{"title": "Friseur", "date": "2026-12-03", "time": "10:00", "duration_minutes": 30.0}, tools.Context{})
+		if !strings.Contains(out, "Created:") || !strings.Contains(out, "[id rest1]") {
+			t.Fatalf("create: %s", out)
+		}
+	}
+	if n := count("create_event"); n != 1 {
+		t.Errorf("create_event asked %d times, want once", n)
+	}
+	if got := restCalls(); strings.Count(got, "POST /calendar/v3/calendars/primary/events") != 2 {
+		t.Errorf("REST calls %s", got)
+	}
+
+	out := a.updateEvent(map[string]any{"id": "e1", "title": "Zahnarzt"}, tools.Context{})
+	if !strings.Contains(out, "Changed:") || !strings.Contains(out, "Zahnarzt") {
+		t.Fatalf("update: %s", out)
+	}
+	if got := restCalls(); !strings.Contains(got, "PUT /calendar/v3/calendars/primary/events/e1") {
+		t.Errorf("update not over REST: %s", got)
+	}
+
+	if err := a.sheets("POST", "s1/values/A1:append?valueInputOption=USER_ENTERED", map[string]any{"values": [][]any{{"x"}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := restCalls(); !strings.Contains(got, "POST /v4/spreadsheets/s1/values/A1:append") {
+		t.Errorf("append not over REST: %s", got)
+	}
+	if !RESTInstead(ErrNeedsApproval) || RESTInstead(nil) {
+		t.Error("RESTInstead")
+	}
+}
+
 func TestRESTFallback(t *testing.T) {
 	store.Dir = t.TempDir()
 	a := New(Credentials{ClientID: "c", ClientSecret: "s", RefreshToken: "r",

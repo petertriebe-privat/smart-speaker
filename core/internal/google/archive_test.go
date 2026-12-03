@@ -25,6 +25,7 @@ type fakeDrive struct {
 	mu    sync.Mutex
 	files map[string]*fakeFile
 	next  int
+	other []string // "METHOD path" of the calls outside Drive (Calendar ...), answered {"id": "rest1"}
 }
 
 type fakeFile struct {
@@ -168,6 +169,9 @@ func (f *fakeDrive) RoundTrip(req *http.Request) (*http.Response, error) {
 			file.props = meta.AppProperties
 		}
 		return answer(200, map[string]any{"id": id})
+	case !strings.HasPrefix(path, "/drive/") && !strings.HasPrefix(path, "/upload/"):
+		f.other = append(f.other, req.Method+" "+path)
+		return answer(200, map[string]any{"id": "rest1"})
 	}
 	return answer(404, "{}")
 }

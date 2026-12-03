@@ -78,6 +78,28 @@ type Workspace struct {
 	endpoints map[string]string
 	mu        sync.Mutex
 	clients   map[string]*product
+	approval  map[string]bool // "product tool": the server wants the user's approval (ErrNeedsApproval)
+}
+
+// ErrNeedsApproval: Google's MCP server refused the tool without doing anything, as it wants the
+// user's approval by form elicitation (JSON-RPC error -32021, requiredCapabilities
+// elicitation.form), which a spoken conversation cannot give. Seen 2026-12-03 on /mcp/v1self for
+// Calendar create_event and Gmail get_message/get_thread (and search_threads withholds every
+// thread), though v1self is said to leave out the tools that need an approval. The feature goes
+// over REST while that is allowed (RESTInstead); the tool is remembered and not asked again until
+// the assistant restarts.
+var ErrNeedsApproval = errors.New("Error: Google wants the user to approve this in a browser, " +
+	"which the assistant cannot do here; tell the user to do it in the Google app")
+
+// RESTInstead: err is ErrNeedsApproval and the REST APIs may still serve the feature.
+func RESTInstead(err error) bool {
+	return errors.Is(err, ErrNeedsApproval) && restAllowed(time.Now())
+}
+
+func (w *Workspace) needsApproval(productName, tool string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.approval[productName+" "+tool]
 }
 
 type product struct {
@@ -86,7 +108,7 @@ type product struct {
 }
 
 func newWorkspace(login *Account) *Workspace {
-	return &Workspace{login: login, endpoints: mcpEndpoints, clients: map[string]*product{}}
+	return &Workspace{login: login, endpoints: mcpEndpoints, clients: map[string]*product{}, approval: map[string]bool{}}
 }
 
 // Token: the agent login's access token, refreshed shortly before it expires (shared by all
@@ -123,6 +145,9 @@ func (w *Workspace) product(name string) (*product, error) {
 // Call runs the tool of the product's server; its structured result (or its text read as JSON) as
 // a map. Errors start with "Error: " like every text for the model.
 func (w *Workspace) Call(ctx context.Context, productName, tool string, args map[string]any) (map[string]any, error) {
+	if w.needsApproval(productName, tool) {
+		return nil, ErrNeedsApproval
+	}
 	p, err := w.product(productName)
 	if err != nil {
 		return nil, err
@@ -130,6 +155,13 @@ func (w *Workspace) Call(ctx context.Context, productName, tool string, args map
 	p.mu.Lock()
 	r, err := p.client.CallToolResult(ctx, tool, args)
 	p.mu.Unlock()
+	if err != nil && strings.Contains(err.Error(), `"code":-32021`) {
+		log.Printf("[Google] MCP %s %s wants the user's approval (form elicitation): REST while allowed", productName, tool)
+		w.mu.Lock()
+		w.approval[productName+" "+tool] = true
+		w.mu.Unlock()
+		return nil, ErrNeedsApproval
+	}
 	if err != nil {
 		if i := strings.Index(err.Error(), "Error: "); i >= 0 { // the login's own texts (maybe behind "initialize: ")
 			return nil, errors.New(err.Error()[i:])
@@ -165,6 +197,16 @@ var errAgentLogin = errors.New("Error: Google now needs the assistant's agent lo
 func restAllowed(now time.Time) bool {
 	until := prompts.TextOr("GOOGLE_REST_UNTIL", "2027-02-01")
 	return now.Year() < 2024 || now.Format("2006-01-02") < until
+}
+
+// workspaceFor: workspace, but nil (REST) for a feature whose tool wants the user's approval
+// (ErrNeedsApproval) while REST is allowed.
+func (a *Account) workspaceFor(productName, tool string) (*Workspace, error) {
+	ws, err := a.workspace()
+	if ws != nil && ws.needsApproval(productName, tool) && restAllowed(time.Now()) {
+		return nil, nil
+	}
+	return ws, err
 }
 
 // workspace: the MCP servers when the agentic client has a login; nil (REST) without one until

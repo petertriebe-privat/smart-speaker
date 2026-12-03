@@ -31,7 +31,9 @@ func (a *Account) sheets(method, path string, in, out any) error {
 	if ws, err := a.workspace(); err != nil {
 		return err
 	} else if ws != nil {
-		return mcpSheets(ws, method, path, in, out)
+		if err := mcpSheets(ws, method, path, in, out); !RESTInstead(err) {
+			return err
+		} // else: nothing was written, REST does it
 	}
 	ctx, cancel := callContext()
 	defer cancel()

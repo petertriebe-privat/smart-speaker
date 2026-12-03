@@ -37,6 +37,7 @@ func (s *Service) gmailDo(ctx context.Context, box Mailbox, method, path string,
 			case err == nil:
 				return 200, nil
 			case errors.Is(err, errNotMapped): // profile, history, attachments: REST
+			case google.RESTInstead(err): // the tool wants the user's approval: nothing done, REST
 			case errors.Is(err, errNeedsMCP):
 				return 0, wsErr
 			case strings.Contains(strings.ToLower(err.Error()), "not found"):

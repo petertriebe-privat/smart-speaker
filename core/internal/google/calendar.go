@@ -480,11 +480,13 @@ func (a *Account) createEvent(args map[string]any, _ tools.Context) string {
 	}
 	if ws != nil {
 		id, err := mcpCreate(ws, event)
-		if err != nil {
+		if err == nil {
+			event["id"] = id
+			return "Created:\n" + describe(event, mainCalendar())
+		}
+		if !RESTInstead(err) { // else: nothing was made, REST makes it
 			return err.Error()
 		}
-		event["id"] = id
-		return "Created:\n" + describe(event, mainCalendar())
 	}
 	ctx, cancel := callContext()
 	defer cancel()
@@ -496,12 +498,13 @@ func (a *Account) createEvent(args map[string]any, _ tools.Context) string {
 	return "Created:\n" + describe(event, mainCalendar())
 }
 
-// fetchEvent: the event with local times; an error text if there is none.
-func (a *Account) fetchEvent(id string) (map[string]any, error) {
+// fetchEvent: the event with local times; an error text if there is none. tool: the MCP tool the
+// caller goes on with (REST when that one wants the user's approval).
+func (a *Account) fetchEvent(id, tool string) (map[string]any, error) {
 	if id == "" {
 		return nil, fmt.Errorf("Error: id missing (from list_events)")
 	}
-	if ws, err := a.workspace(); err != nil {
+	if ws, err := a.workspaceFor("calendar", tool); err != nil {
 		return nil, err
 	} else if ws != nil {
 		event, err := mcpGet(ws, id)
@@ -532,13 +535,13 @@ func (a *Account) fetchEvent(id string) (map[string]any, error) {
 	return event, nil
 }
 
-func (a *Account) updateEvent(args map[string]any, _ tools.Context) string {
+func (a *Account) updateEvent(args map[string]any, tc tools.Context) string {
 	a.refreshAgenda() // the agenda of the next conversation shows the change
 	if !synced() {
 		return noClock
 	}
 	id, _ := argString(args, "id")
-	event, err := a.fetchEvent(id)
+	event, err := a.fetchEvent(id, "update_event")
 	if err != nil {
 		return err.Error()
 	}
@@ -614,10 +617,12 @@ func (a *Account) updateEvent(args map[string]any, _ tools.Context) string {
 		return "Error: nothing to change given"
 	}
 	calendarID, _ := splitEventID(id)
-	if ws, err := a.workspace(); err != nil {
+	if ws, err := a.workspaceFor("calendar", "update_event"); err != nil {
 		return err.Error()
 	} else if ws != nil {
-		if err := mcpUpdate(ws, id, before, event); err != nil {
+		if err := mcpUpdate(ws, id, before, event); RESTInstead(err) {
+			return a.updateEvent(args, tc) // nothing changed; now all over REST (workspaceFor)
+		} else if err != nil {
 			return err.Error()
 		}
 		return "Changed:\n" + describe(event, a.calendarByID(calendarID))
@@ -635,7 +640,7 @@ func (a *Account) updateEvent(args map[string]any, _ tools.Context) string {
 func (a *Account) deleteEvent(args map[string]any, _ tools.Context) string {
 	a.refreshAgenda() // the agenda of the next conversation shows the change
 	id, _ := argString(args, "id")
-	event, err := a.fetchEvent(id)
+	event, err := a.fetchEvent(id, "delete_event")
 	if err != nil {
 		return err.Error()
 	}
