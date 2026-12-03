@@ -2,11 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-feature android:name="android.hardware.type.watch" />
-    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
-    <!-- the conversation heard on the watch (WatchAudio): its microphone, the call path -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- the tick on start and end -->
     <uses-permission android:name="android.permission.VIBRATE" />
 

@@ -35,8 +35,7 @@ import java.util.concurrent.TimeUnit;
 //                              conversation needs the microphone
 // On the phone (forPhone) the microphone is open only while the button is held or a conversation
 // runs, through the phone's echo cancellation (VOICE_COMMUNICATION), and Jarvis speaks on the
-// communication device meanwhile: the earbuds, the car or the loudspeaker. A conversation started
-// on the watch may use its microphone and speaker instead (setRemote).
+// communication device meanwhile: the earbuds, the car or the loudspeaker.
 public final class AudioBridge {
     public static final int PORT = 47160;
     private static final int MIC_RATE = 16000, CHUNK = 320; // 20 ms
@@ -149,9 +148,9 @@ public final class AudioBridge {
 
     private volatile long awaitUntil;
 
-    // listening: the phone's microphone is open (or the remote's feeds the core).
+    // listening: the phone's microphone is open.
     public boolean listening() {
-        return open || remoteOpen;
+        return open;
     }
 
     private void send(String line) {
@@ -200,7 +199,7 @@ public final class AudioBridge {
         return keys != null;
     }
 
-    // inCar: Android Auto is connected (the watch's start: the conversation goes to the car).
+    // inCar: Android Auto is connected (the watch shows where the conversation is heard).
     public boolean inCar() {
         return car;
     }
@@ -212,64 +211,6 @@ public final class AudioBridge {
 
     // onConversationEnd: Jarvis says the conversation is over ("mic 0", or the core went away).
     public volatile Runnable onConversationEnd;
-
-    // --- A microphone and speaker elsewhere: the watch (phone: watch/WatchLink) ----------------
-    // While a remote is set and a conversation runs, the phone's microphone stays closed: the core
-    // hears the remote's frames (heardRemote), and Jarvis' voice goes to the remote instead of the
-    // phone's speaker, both 16 kHz s16 mono; music stays on the phone.
-    public interface Remote {
-        // voice: n samples of Jarvis' voice, 16 kHz mono
-        void voice(short[] pcm, int n);
-
-        // flush: Jarvis was interrupted, what the remote has queued goes
-        void flush();
-    }
-
-    private volatile Remote remote;
-    private volatile boolean remoteOpen; // the remote's microphone feeds the core now
-    // the remote plays later than the phone would (the Data Layer and its own buffer): its echo
-    // gate stays shut that much longer after his voice
-    private static final long REMOTE_LAG = 600;
-    // remotePlaying: the remote says his voice is audible there now (the watch's 'P' frames); the
-    // gate stays shut while it is and REMOTE_TAIL after. A remote that says so (remoteReports) is
-    // gated by that alone: the phone sends his voice far ahead of the watch's speaker, and the
-    // gate by the phone's sending kept 117 of 121 of the user's frames from Jarvis (01.12.2026).
-    private static final long REMOTE_TAIL = 300;
-    private volatile boolean remotePlaying, remoteReports;
-    private volatile long remoteQuietAt;
-
-    public void setRemote(Remote r) {
-        remote = r;
-        remotePlaying = false;
-        remoteReports = false;
-    }
-
-    // remoteIsPlaying, gateShut: for the watch link's log
-    public boolean remoteIsPlaying() {
-        return remotePlaying;
-    }
-
-    public boolean gateShut() {
-        return speaking();
-    }
-
-    public void remotePlaying(boolean on) {
-        if (!on && remotePlaying) remoteQuietAt = System.currentTimeMillis();
-        remotePlaying = on;
-        remoteReports = true;
-    }
-
-    // heardRemote: one frame (CHUNK samples, 16 kHz mono) of the remote's microphone. Gated like
-    // the phone's loudspeaker: the watch's speaker sits next to its microphone.
-    public void heardRemote(short[] chunk) {
-        if (am == null || remote == null || !conversation() || chunk.length != CHUNK) return;
-        gate(chunk, CHUNK);
-    }
-
-    // frames: the samples a remote frame has (20 ms at 16 kHz).
-    public static int frameSamples() {
-        return CHUNK;
-    }
 
     // talk: a conversation as a tap on the phone's button starts one (hands free).
     public void talk() {
@@ -446,14 +387,6 @@ public final class AudioBridge {
     @SuppressLint("MissingPermission") // the TV: granted by the install script; the phone asks at the start
     private void record(int gen) {
         while (running && gen == generation) {
-            // the conversation on the watch: its microphone, the phone's stays closed
-            if (am != null && remote != null && conversation()) {
-                if (!remoteOpen) Log.i(Hud.TAG, "the watch's microphone feeds Jarvis");
-                remoteOpen = true;
-                sleep(20);
-                continue;
-            }
-            remoteOpen = false;
             if (!micWanted()) {
                 sleep(am != null ? 50 : 20); // the phone: fewer wake-ups while nothing listens
                 continue;
@@ -481,8 +414,7 @@ public final class AudioBridge {
                 Log.i(Hud.TAG, (am == null ? "remote microphone" : comm ? "phone microphone over the headset"
                         : talk ? "phone microphone" : "phone microphone for the wake word")
                         + " open (state " + rec.getRecordingState() + ")");
-                while (running && gen == generation && micWanted() && (am == null || conversation() == talk)
-                        && (remote == null || !conversation())) {
+                while (running && gen == generation && micWanted() && (am == null || conversation() == talk)) {
                     short[] chunk = new short[CHUNK];
                     int n = rec.read(chunk, 0, CHUNK);
                     if (n < 0) throw new IllegalStateException("read " + n);
@@ -552,9 +484,7 @@ public final class AudioBridge {
     // speaking: Jarvis' voice is audible now.
     private boolean speaking() {
         long now = System.currentTimeMillis();
-        if (now < bargeUntil) return false;
-        if (remote != null && remoteReports) return remotePlaying || now - remoteQuietAt <= REMOTE_TAIL;
-        return now - lastVoice <= PLAY_WINDOW + (remote != null ? REMOTE_LAG : 0);
+        return now - lastVoice <= PLAY_WINDOW && now >= bargeUntil;
     }
 
     private void gate(short[] chunk, int n) {
@@ -835,23 +765,8 @@ public final class AudioBridge {
         long written = 0; // frames written to this track (the echo canceller's timing)
         android.media.AudioTimestamp ts = new android.media.AudioTimestamp();
         byte[] buf = new byte[4096];
-        Downsampler toRemote = new Downsampler(rate, channels);
         try {
             for (int n; running && (n = in.read(buf)) > 0; ) {
-                Remote r = remote;
-                if (r != null && !music && am != null) { // the conversation on the watch: his voice there
-                    if (System.currentTimeMillis() < bargeUntil) {
-                        if (flushVoice) {
-                            flushVoice = false;
-                            r.flush();
-                        }
-                        continue;
-                    }
-                    toRemote.feed(buf, n & ~1, r);
-                    measure(buf, n & ~1);
-                    played(buf, n & ~1);
-                    continue;
-                }
                 boolean now = am != null && !music && callAudio;
                 if (now != call) {
                     call = now;
@@ -893,52 +808,6 @@ public final class AudioBridge {
             track.pause();
             track.flush();
             track.release();
-            Remote r = remote;
-            if (r != null && !music && am != null) r.flush(); // his voice stream closed: interrupted
-        }
-    }
-
-    // Downsampler: a playback stream (s16le at its rate, mono or stereo) as 16 kHz mono for a
-    // remote, linear between neighbouring samples, carried over from one read to the next.
-    private static final class Downsampler {
-        private final double step;
-        private final int channels;
-        private double phase;
-        private int prev;
-        private boolean started;
-        private final short[] out = new short[4096];
-
-        Downsampler(int rate, int channels) {
-            step = rate / (double) MIC_RATE;
-            this.channels = Math.max(1, channels);
-        }
-
-        void feed(byte[] b, int n, Remote r) {
-            int frames = n / 2 / channels, k = 0;
-            for (int i = 0; i < frames; i++) {
-                int sum = 0;
-                for (int c = 0; c < channels; c++) {
-                    int at = 2 * (i * channels + c);
-                    sum += (short) ((b[at] & 0xff) | (b[at + 1] << 8));
-                }
-                int s = sum / channels;
-                if (!started) {
-                    prev = s;
-                    started = true;
-                }
-                // the output samples between the previous input sample and this one
-                while (phase < 1) {
-                    out[k++] = (short) (prev + (s - prev) * phase);
-                    phase += step;
-                    if (k == out.length) {
-                        r.voice(out, k);
-                        k = 0;
-                    }
-                }
-                phase -= 1;
-                prev = s;
-            }
-            if (k > 0) r.voice(out, k);
         }
     }
 }

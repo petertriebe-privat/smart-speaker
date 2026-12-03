@@ -153,25 +153,20 @@ phone ──HTTPS + client cert──▶ VPS (public, port 443) ──WireGuard 
   - messages: read and answer through the notification listener (below), answers spoken, sending
     only after a confirmation.
 
-## The watch's audio link
+## The watch: a remote, no audio of its own
 
-- A conversation heard on the watch (Wear OS, route "watch": no car, no headset) streams its
-  microphone to the phone and Jarvis' voice back over a Data Layer channel (`/jarvis/audio`;
-  the protocol: `devices/android/README.md`, `phone: watch/WatchLink.java`).
-- First as raw PCM, 16 kHz s16le mono, 256 kbit/s each way in 50 writes a second per direction:
-  with the watch on Bluetooth to the phone the Data Layer did not carry it, nothing was dropped,
-  so the backlog grew without bound; Jarvis heard the user late and his voice stuttered
-  (30.11.2026).
-- Now Opus through MediaCodec (`audio/opus`, encoder from API 29), 16 kHz mono, 20 ms frames,
-  ~24 kbit/s each way, two or three packets per write. MediaCodec offers no Opus application
-  setting (VOIP) or frame-duration key: the platform encoder's defaults (20 ms) are used. The
-  decoder's codec config (OpusHead, pre-skip and seek pre-roll in ns) is built on each side, and
-  Android's decoder gives 48 kHz, resampled to 16 kHz. Without an Opus encoder a side sends PCM
-  and says so in its log.
-- The microphone is real time or nothing: a queue of 200 ms between the watch's recorder and its
-  sender drops the oldest frames when the link falls behind; the watch logs the queue depth and
-  the drops every 10 s. His voice is never dropped (the watch's AudioTrack paces it; only an
-  interruption flushes it).
+- The watch starts and ends the phone's conversation and shows it; it carries no audio. A
+  conversation heard on the watch itself (its microphone and speaker streamed over the Wear
+  Data Layer) was tried and dropped (30.11.-03.12.2026, in the history of `wear-app`):
+  - raw PCM (16 kHz, 256 kbit/s each way) fell behind over Bluetooth without bound;
+  - Opus through MediaCodec (~24 kbit/s each way), larger writes, a jitter buffer and the watch
+    reporting its speaker to the echo gate still left a start of 2-8 s, his voice stuttering and
+    the user's words lost: the Galaxy Watch's MediaCodec Opus encoder often had no free input
+    within 10 ms (2.5 s of microphone in 10 s), and the call mode plus the codecs took up to 6 s
+    to open after the channel.
+- What a watch-only conversation would need: the watch's own network path (Wi-Fi or the phone's
+  Bluetooth proxy, as Gemini on the watch uses) instead of a Data Layer channel, a jitter buffer,
+  and a codec that never drops input. A separate piece of work if it is wanted again.
 
 ## Phone tools
 

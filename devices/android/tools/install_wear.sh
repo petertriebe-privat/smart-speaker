@@ -41,7 +41,5 @@ apk=$(cygpath -w "$apk" 2>/dev/null || echo "$apk")
 if [ -n "$pair" ]; then "$adb" pair "$pair" "$code"; fi
 "$adb" connect "$target" >/dev/null
 "$adb" -s "$target" install -r "$apk"
-# the conversation heard on the watch needs its microphone; granted here, the app need not ask
-"$adb" -s "$target" shell pm grant $pkg android.permission.RECORD_AUDIO
 echo "Installed. On the watch: add the tile (swipe to the tiles, long press, +) or the"
 echo "complication (long press the watch face, Customize) named Assistent."

@@ -87,8 +87,9 @@ public class AvatarView extends View {
         float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy) * 0.62f;
         boolean listening = Assistant.LISTENING.equals(state), thinking = Assistant.THINKING.equals(state),
                 speaking = Assistant.SPEAKING.equals(state);
-        float level = WatchAudio.level;
-        WatchAudio.level = level * 0.92f;
+        // no audio on the watch: speech is drawn as a lively pulse of its own
+        float level = speaking ? 0.35f + 0.3f * Math.abs((float) Math.sin(t * 7.3) * (float) Math.sin(t * 2.9))
+                : listening ? 0.2f + 0.1f * Math.abs((float) Math.sin(t * 4.1)) : 0f;
         // breathing at rest, the voice while it listens or speaks
         float breath = 0.5f + 0.5f * (float) Math.sin(t * 2 * Math.PI / (thinking ? 1.2 : 3.2));
         float pulse = listening || speaking ? Math.max(level, 0.15f * breath) : 0.25f * breath;

@@ -8,10 +8,10 @@ import com.google.android.gms.wearable.Wearable;
 
 // The phone app over the Wearable Data Layer. The protocol is the phone's (phone:
 // watch/WatchLink.java, the same paths): the watch says start and end, the phone sends the
-// conversation's state and, when it is heard on the watch, opens the audio channel.
+// conversation's state.
 final class Phone {
     static final String TAG = "JarvisWatch";
-    static final String START = "/jarvis/start", END = "/jarvis/end", STATE = "/jarvis/state", AUDIO = "/jarvis/audio";
+    static final String START = "/jarvis/start", END = "/jarvis/end", STATE = "/jarvis/state";
 
     private Phone() {
     }

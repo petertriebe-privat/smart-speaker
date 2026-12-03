@@ -1,9 +1,7 @@
 package dev.jarvis.wear;
 
-import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
@@ -17,42 +15,19 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
-import androidx.annotation.NonNull;
-
-import com.google.android.gms.wearable.ChannelClient;
-import com.google.android.gms.wearable.Wearable;
-
 // The tile's and the complication's tap: a conversation starts at once (the phone runs it as its
 // own button does), the avatar shows its state and words; a tap on the screen, the tile or the
-// complication again ends it. Where it is heard the phone decides (the car, a headset, else this
-// watch: then the phone opens the audio channel and WatchAudio runs). When the conversation is
-// over its last answer stays a few seconds, then the activity closes.
+// complication again ends it. The watch is the phone's remote: the conversation is heard in the
+// car, on a headset or on the phone itself, as the phone decides. When it is over its last answer
+// stays a few seconds, then the activity closes.
 public class TalkActivity extends Activity {
     private static final long NO_ANSWER_MS = 12000, LINGER_MS = 5000, ERROR_MS = 3500;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private AvatarView avatar;
     private TextView label, words;
-    private WatchAudio audio;
     private boolean began; // the phone reported the conversation up
     private final Runnable changed = () -> main.post(this::show);
-
-    private final ChannelClient.ChannelCallback channels = new ChannelClient.ChannelCallback() {
-        @Override
-        public void onChannelOpened(@NonNull ChannelClient.Channel channel) {
-            if (!Phone.AUDIO.equals(channel.getPath())) return;
-            main.post(() -> {
-                if (audio != null) audio.stop();
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    Wearable.getChannelClient(TalkActivity.this).close(channel);
-                    Assistant.fail(TalkActivity.this, "mic");
-                    Phone.send(TalkActivity.this, Phone.END, null);
-                    return;
-                }
-                audio = new WatchAudio(TalkActivity.this, channel, () -> main.post(TalkActivity.this::audioEnded));
-            });
-        }
-    };
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -81,11 +56,7 @@ public class TalkActivity extends Activity {
             else finish();
         });
         setContentView(root);
-        Wearable.getChannelClient(this).registerChannelCallback(channels);
         Assistant.listen(changed);
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
-        }
         toggle();
     }
 
@@ -117,7 +88,6 @@ public class TalkActivity extends Activity {
         tick();
         began = false;
         Assistant.set(this, Assistant.STARTING);
-        WatchAudio.prepare(this); // while the phone starts: the microphone is open when it is up
         Phone.send(this, Phone.START, () -> main.post(() -> Assistant.fail(this, "phone")));
         main.removeCallbacks(noAnswer);
         main.postDelayed(noAnswer, NO_ANSWER_MS);
@@ -131,18 +101,8 @@ public class TalkActivity extends Activity {
     private void stop() {
         tick();
         Phone.send(this, Phone.END, null);
-        if (audio != null) {
-            audio.stop();
-            audio = null;
-        }
         Assistant.set(this, Assistant.IDLE);
         finish();
-    }
-
-    private void audioEnded() {
-        if (audio == null) return;
-        audio = null;
-        if (Assistant.active(this)) Phone.send(this, Phone.END, null); // the channel broke: the conversation too
     }
 
     private void tick() {
@@ -206,8 +166,8 @@ public class TalkActivity extends Activity {
                 return getString(R.string.route_car);
             case "headset":
                 return getString(R.string.route_headset);
-            case "watch":
-                return getString(R.string.route_watch);
+            case "phone":
+                return getString(R.string.route_phone);
             default:
                 return "";
         }
@@ -219,10 +179,6 @@ public class TalkActivity extends Activity {
                 return getString(R.string.error_app, name);
             case "core":
                 return getString(R.string.error_core, name);
-            case "watch":
-                return getString(R.string.error_audio);
-            case "mic":
-                return getString(R.string.error_mic);
             default:
                 return getString(R.string.error_phone);
         }
@@ -232,16 +188,6 @@ public class TalkActivity extends Activity {
     protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
         Assistant.unlisten(changed);
-        Wearable.getChannelClient(this).unregisterChannelCallback(channels);
-        if (audio != null) {
-            // closed (swiped away) while it was heard on the watch: the conversation ends with it
-            audio.stop();
-            audio = null;
-            Phone.send(this, Phone.END, null);
-            Assistant.set(this, Assistant.IDLE);
-        } else {
-            WatchAudio.unprepare(this); // heard elsewhere (the car, a headset) or never begun
-        }
         if (Assistant.ERROR.equals(Assistant.state)) Assistant.set(this, Assistant.IDLE);
         super.onDestroy();
     }
