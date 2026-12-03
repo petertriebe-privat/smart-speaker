@@ -95,12 +95,12 @@ sh tools/wakeword/pipeline.sh v1 10000          # features, training (Docker), e
 |---|---|
 | `fetch.py` | Piper voices, the LibriTTS-R and MLS generators, microWakeWord's negative features, FMA music, MIT room impulses |
 | `spellings.py` | which spelling makes each voice say "Jarvis": "Hey <spelling>" scored by the stock English model |
-| `generate.py` | ~8 500 synthetic positives, ~3 500 sound-alike negatives ("Paris", "Davis", "darf ich", ...) |
+| `generate.py` | ~8 500 synthetic positives, ~3 500 sound-alike negatives ("Paris", "Davis", "darf ich", ...), ~1 600 of the words before real false starts ("Schatz", "ist gut", ...) |
 | `cut_takes.py` | the real takes and negatives out of the guided recordings |
 | `harvest.py` | the devices' wake clips: false detections as hard negatives, real "Jarvis" (a conversation followed) as positives |
 | `cut_tv.py` | a long TV recording in the room as negatives (3 s pieces) and test blocks |
 | `prepare.py` | microWakeWord's features: synthetic with full augmentation, real takes lightly (they carry the room and the DSP) and repeated 10x |
-| `train.py` | mixednet as in microWakeWord's notebook, int8 streaming export, manifest `jarvis.json` |
+| `train.py` | mixednet as in microWakeWord's notebook, int8 streaming export, manifest `jarvis.json`; `checkpoints` exports every validation's weights to pick one with the field clips |
 | `evaluate.py` | the Echo's Go detector (`cmd/wakeeval`) over whole sessions: takes heard and false detections per cutoff |
 | `reference.py` | LiteRT reference data for `go test ./internal/wakeword -run Reference` with a new model |
 
@@ -158,6 +158,57 @@ v7 (28.10.2026): v6's data, the full run (broke off at step 21 000, resumed from
 takes at 0.80: 140/183, 9 false in all; but held out it wakes more often: Echo 1 15 / 2 / 10, Echo 2
 3 / 0 / 18, Dot 7 / 0 / 8. Not deployed: false starts are the problem, so v6 stays. The extra phase-two
 steps did not help against room talk.
+v8 (29.11.2026): v6's data plus the clips up to 29.11. (3329 clips, 2326 hard negatives, 238 field
+positives), 30 000 steps, the full run (45 000 with phase two). Before 29.11. a request that reached
+GPT Live through the device's quick transcription left `heard_user` false and the clip `_silent`:
+`harvest.py` no longer takes a record with a quick text, or a conversation within 60 s, as a negative
+(199 clips to review: 48 positive, 104 negative, 47 skipped; against the old rule 11 negatives became
+positives and 22 were left out, the rest were indeed the room's talk). The held-out split is kept in
+`hard/split.csv`. Held out (false of all / of 15.-29.11. / real), at 0.80 unless noted:
+
+| | v5 | v6 | v8 | v8 at 0.85 | v8 at 0.90 |
+|---|---|---|---|---|---|
+| Echo 1 (237 / 75 / 12) | 34 / 9 / 10 | 26 / 21 / 11 | **17 / 6 / 12** | 14 / 6 / 12 | 9 / 4 / 12 |
+| Echo 2 (121 / 17 / 31) | 26 / 6 / 31 | 20 / 4 / 30 | **14 / 4 / 30** | 13 / 4 / 30 | 11 / 3 / 30 |
+| Dot (219 / 78 / 11) | 28 / 12 / 11 | **7 / 0 / 8** | 22 / 6 / 10 | 19 / 4 / 10 | 12 / 3 / 10 |
+
+The clips since a deployment were fired by the model in use (v6 on the Echos, v5 on the Dot), so
+they flatter every other model. On clips v6 did not select, v8 is worse: Echo 1 up to 26.10. 11/162
+false (v6 5), the Dot since 28.10. (v5 in use) 10/99 (v6 1). v6 at 0.90 on Echo 1: 10 / 6 / 11.
+Guided takes at 0.80: 147/183, the most so far, but 22 false in all and 40/h in free talk (v6 9 and
+0/h; v8 at 0.90: 140/183, 17, 20/h). Not deployed: it hears better and wakes more often on talk it
+has not seen, like v7 after the full run. The Go reference test on a loud and a quiet clip: the
+detections match LiteRT, the probabilities differ by up to 23/255 (v6 up to 43 on the same loud clip).
+
+v9 (30.11.2026), against false starts. `train.py` chose `best_weights` by the ambient recall alone
+(`minimization_metric` None), and microWakeWord's validation swings widely from one step to the next
+(v8: 1.3 to 65 false accepts per hour on the ambient set at its cutoff 0.5): v7 and v8 kept the step
+that heard most, v8 step 23 000 with 12/h. `train.py <name> <steps> checkpoints` exports the weights
+of every validation (`models/<name>/steps/`, ~70 s each), and the selection now takes the ambient
+false accepts first (target 0.5/h, else the lowest). Over v8's 45 checkpoints the held-out false
+starts follow that number: the four steps with the fewest ambient false accepts (6000, 7000, 14 000,
+17 000: 1.3-3.9/h) have 2-3 false starts on the clips v6 did not select, the others 8-65. v9 itself:
+the 40 field positives that only the manual review had made (transcripts "Chavez", "Çalış", no
+request) skipped in `verdicts.csv` (the held-out ones kept), hard negatives weight 9 and penalty 2.5
+(6 and 1), 1600 TTS negatives of the words the transcripts of false starts end with (`generate.py`
+CONFUSABLE_*, set `confusable_negative`, weight 3, penalty 1.5), 30 000 steps. It is no better: its
+selection fell back to step 1000 (73/183 guided takes), its best checkpoint (19 000) has 5 false
+starts where v8's have 2. v9b is v8's step 17 000 (of the four, the most guided takes). Held out
+(false of all / of the clips v6 did not select: Echo 1 and Echo 2 up to 26.10., the Dot since 28.10.
+/ real), at 0.80; guided takes: heard of 183, false in all, per hour in free talk:
+
+| | v5 | v6 | v8 | v9 (step 19 000) | v8 step 7000 | **v9b** (v8 step 17 000) |
+|---|---|---|---|---|---|---|
+| Echo 1 (237 / 162 / 12) | 34 / 25 / 10 | 26 / 5 / 11 | 17 / 11 / 12 | 9 / 3 / 11 | 2 / 1 / 12 | **2 / 0 / 12** |
+| Echo 2 (121 / 50 / 31) | 26 / 5 / 31 | 20 / 1 / 30 | 14 / 1 / 30 | 4 / 1 / 30 | 1 / 0 / 31 | **3 / 0 / 31** |
+| Dot (219 / 99 / 11) | 28 / 16 / 11 | 7 / 1 / 8 | 22 / 10 / 10 | 5 / 1 / 10 | 2 / 1 / 11 | **3 / 2 / 11** |
+| guided takes | 128, 17, 0/h | 110, 9, 0/h | 147, 22, 40/h | 131, 8, 0/h | 118, 7, 0/h | **141, 12, 0/h** |
+
+At 0.85 / 0.90 v9b: Echo 1 2 / 0 / 12 both, Echo 2 3 / 0 / 30 and 1 / 0 / 30, Dot 2 / 1 / 11 both,
+guided 133 and 129; v6 at 0.90: 10 / 4 / 11, 6 / 0 / 30, 4 / 0 / 8, guided 103. The step was picked
+among the four by the guided takes, not by the held-out clips (they decided only that the ambient
+number is worth following). The Go reference test: detections match LiteRT on the loud and the quiet
+clip; on the loud one 4 of 99 probabilities differ, by up to 19/255 (the test allows 16; v8 23).
 
 The Go detector is not bit-exact with LiteRT on quiet input: on the silent clips 1-24 of 99
 inferences differ, by up to 63/255 with v4 and mostly up to 7 (at most 22) with v5, in both
@@ -188,9 +239,11 @@ sh tools/wakeword/pipeline.sh v<n> 20000
   whether GPT Live heard the user, the quick command done, tools, seconds; the tar above copies it
   along). `harvest.py` labels those hits itself and transcribes only what it cannot decide: a
   request done (here or on the Echo that answered the same word) -> positive; nobody spoke, no other
-  Echo heard it and no request on any device within 60 s -> negative; everything else, and a near
-  miss up to 10 s before a real hit (the user's first, missed "Jarvis"), -> review, with the record
-  in `review.csv`. `verdicts.csv` still overrides. Older clips without a record go the way below.
+  Echo heard it, no quick text, and no request or conversation on any device within 60 s -> negative;
+  everything else, and a near miss up to 10 s before a real hit (the user's first, missed "Jarvis"),
+  -> review, with the quick text and the record in `review.csv`. `_silent` in the name decides
+  nothing (before 29.11.2026 it also marked requests heard through the quick transcription).
+  `verdicts.csv` still overrides. Older clips without a record go the way below.
 - `harvest.py` transcribes each clip once (gpt-4o-mini-transcribe, ~0.10 $ for 550 clips) and matches
   it with the conversation it started. A clip is a positive only when a real conversation with a
   request followed: after a false start people say "Jarvis" too ("was will der jetzt?"). Clips with a

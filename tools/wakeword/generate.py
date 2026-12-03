@@ -2,7 +2,7 @@
 
     python generate.py <work_dir> [scale]     (scale 1.0 = the full set; 0.02 for a quick test)
 
-Writes <work_dir>/synthetic/{positive,negative}/<voice>/<n>.wav (the voice's own rate; microWakeWord
+Writes <work_dir>/synthetic/{positive,negative,confusable}/<voice>/<n>.wav (the voice's own rate; microWakeWord
 resamples to 16 kHz when it loads them). One job per voice and kind, the texts cycled from a file
 (loading a voice takes seconds: one process per text was ten times slower). Jobs already complete
 are skipped, so it can be stopped and run again.
@@ -34,6 +34,17 @@ NEG_EN = ["Paris", "Davis", "Jarred", "Marvin", "Harvey", "Charles", "jar", "jar
           "Mavis", "service", "nervous", "carvings", "car wash", "jarvy", "Javis", "Elvis", "artist",
           "hey there", "okay", "Garbage", "starving", "Jordan", "Jasmine", "Gervais"]
 
+# v9: what the transcripts of the devices' false starts end with, the words right before the
+# detection (hard/labels.csv, counted over the training clips; generic words only, never names).
+# The transcriber's "Chavez", "Çavuş" are left out: it writes real calls that way too. Their own
+# set (synthetic/confusable, prepare.py confusable_negative) with its own weight in train.py.
+CONFUSABLE_DE = ["Schatz", "Schatzi", "Was ist los?", "Ist gut", "Ja gut", "Sehr gut", "Das ist es",
+                 "Ist das so?", "Hab ich gesagt", "Jetzt nicht", "Ich nicht", "nichts", "schnell",
+                 "wirklich", "Echt jetzt?", "schön", "gleich", "kaputt", "Dein Ernst?", "Hör auf",
+                 "Machen wir", "Ciao", "Na also", "Genau", "Richtig", "Das war's"]
+CONFUSABLE_EN = ["this is", "oh my god", "nice", "good", "yes sir", "here it is", "that's it",
+                 "you know", "is it"]
+
 GEN = ["--batch-size", "10", "--max-speakers", "800"]  # LibriTTS-R: later speakers have artefacts
 
 
@@ -41,10 +52,12 @@ def jobs(scale):
     n = lambda k: max(5, int(k * scale))
     yield "positive", "en_libritts", EN, POS_EN, n(6000), GEN
     yield "negative", "en_libritts", EN, NEG_EN, n(2000), GEN
+    yield "confusable", "en_libritts", EN, CONFUSABLE_EN, n(400), GEN
     for v in DE:
         name = "de_" + "_".join(v.split(".")[0].split("-")[1:])
         yield "positive", name, v, POS_DE, n(500), []
         yield "negative", name, v, NEG_DE, n(250), []
+        yield "confusable", name, v, CONFUSABLE_DE, n(200), []
 
 
 def main():

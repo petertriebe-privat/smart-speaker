@@ -19,15 +19,23 @@ peer score, who answered, whether GPT Live heard the user, the quick command don
 With it a hit is labelled without a transcription (auto_verdict):
 - positive: a request was done (a quick command or a tool), here or on the Echo that answered;
 - negative: nobody spoke, no other Echo heard it, and no request followed on any device within
-  REPEAT_S (a lost command repeated means the first "Jarvis" was real too);
-- everything else goes to review, transcribed as before.
+  REPEAT_S (a lost command repeated means the first "Jarvis" was real too), nor a conversation
+  (sessions.jsonl of any device);
+- everything else goes to review, transcribed as before, with the device's quick transcription.
+Before 29.11.2026 heard_user stayed false when the device's own quick transcription took the user's
+words to GPT Live, and the clip was renamed *_silent although the user spoke and was answered: a
+record with a quick text is never an automatic negative (the text may be the user's request or the
+room's talk: review decides), and neither "_silent" in the name nor the record's "silent" decides.
 A near miss up to NEAR_BEFORE_S before a positive hit of the same device goes to review: likely the
 user's first, missed "Jarvis". hard/verdicts.csv still overrides every automatic label.
 
 Every <test_every>-th negative and positive of a device (by time, so every day and every TV evening
 is in both) goes to hard/test or hard/positive_test, never trained on: evaluate the old and the new
 model on them with `wakeeval`. The rest go to hard/negative and hard/positive (prepare.py: the
-hard_negative and field_positive features). The clips stay outside the repository.
+hard_negative and field_positive features). A clip keeps its side of the split from the previous
+harvest (held out or trained on, hard/split.csv), also when its label changed or it waited in review:
+an old model compared on the held-out clips has never trained on them, and a new label does not move
+the others. The clips stay outside the repository.
 """
 import concurrent.futures
 import csv
@@ -38,8 +46,6 @@ import re
 import shutil
 import sys
 import time
-
-import requests
 
 MODEL = "gpt-4o-mini-transcribe"
 MATCH_BEFORE_S, MATCH_AFTER_S = 5, 15  # a conversation's start against the clip's time
@@ -59,6 +65,8 @@ def api_key(secrets):
 
 
 def transcribe(key, path):
+    import requests  # only here: the tests need no network module
+
     with open(path, "rb") as f:
         r = requests.post("https://api.openai.com/v1/audio/transcriptions",
                           headers={"Authorization": "Bearer " + key},
@@ -112,10 +120,11 @@ def request_done(r):
     return bool(r.get("done")) or r.get("tools", 0) > 0
 
 
-def auto_verdicts(clips, records):
+def auto_verdicts(clips, records, sessions=()):
     """<device>/<file> -> positive | negative | review, from the records (see the module comment).
-    Clips without a record are not in it."""
+    Clips without a record are not in it. sessions: the start times of the conversations."""
     hits = sorted((clip_time(c.split("/")[1]), c) for c in records)
+    starts = sorted(sessions)
     done = [(t, c) for t, c in hits if request_done(records[c])]
 
     def answered_elsewhere(t, clip):
@@ -128,8 +137,9 @@ def auto_verdicts(clips, records):
         r = records[clip]
         if request_done(r) or (r.get("answered") == "other" and answered_elsewhere(t, clip)):
             verdicts[clip] = "positive"
-        elif (not r.get("heard_user") and r.get("answered") == "here" and not r.get("peer")
-              and not any(0 < t2 - t <= REPEAT_S for t2, _ in done)):
+        elif (not r.get("heard_user") and not r.get("quick", "").strip() and r.get("answered") == "here"
+              and not r.get("peer") and not any(0 < t2 - t <= REPEAT_S for t2, _ in done)
+              and not any(-MATCH_BEFORE_S <= s - t <= REPEAT_S for s in starts)):
             verdicts[clip] = "negative"
         else:
             verdicts[clip] = "review"
@@ -142,6 +152,20 @@ def auto_verdicts(clips, records):
                for t2, c2 in hits):
             verdicts[clip] = "review"
     return verdicts
+
+
+def previous_split(hard):
+    """<device>_<file> -> "test" | "train", where the earlier harvests put each labelled clip:
+    hard/split.csv (kept also for clips in review or skipped since), else the folders."""
+    split = {}
+    for sub, side in (("negative", "train"), ("positive", "train"), ("test", "test"), ("positive_test", "test")):
+        for p in glob.glob(os.path.join(hard, sub, "*.wav")):
+            split[os.path.basename(p)] = side
+    path = os.path.join(hard, "split.csv")
+    if os.path.exists(path):
+        with open(path, newline="", encoding="utf-8") as f:
+            split.update({row["clip"]: row["side"] for row in csv.DictReader(f)})
+    return split
 
 
 def main():
@@ -162,7 +186,7 @@ def main():
             clips[f"{device}/{os.path.basename(p)}"] = p
 
     records = load_records(clips)
-    auto = auto_verdicts(clips, records)
+    auto = auto_verdicts(clips, records, sessions)
     # a clip labelled from its record needs no transcription
     todo = [c for c in clips if c not in labels and auto.get(c) in (None, "review")]
     print(f"{len(clips)} clips, {len(records)} with a record ({sum(v != 'review' for v in auto.values())} "
@@ -186,6 +210,7 @@ def main():
             verdicts = {row["clip"]: row["verdict"] for row in csv.DictReader(f)}
 
     subs = ("negative", "test", "positive", "positive_test", "review")
+    before = previous_split(hard)
     for sub in subs:
         shutil.rmtree(os.path.join(hard, sub), ignore_errors=True)
         os.makedirs(os.path.join(hard, sub))
@@ -203,19 +228,29 @@ def main():
         if verdict in ("review", "skip"):
             sub = "review" if verdict == "review" else None
         else:
-            seen[device, verdict] = seen.get((device, verdict), 0) + 1
-            held = seen[device, verdict] % test_every == 0
+            side = before.get(f"{device}_{name}")
+            if side:
+                held = side == "test"
+            else:
+                seen[device, verdict] = seen.get((device, verdict), 0) + 1
+                held = seen[device, verdict] % test_every == 0
+                before[f"{device}_{name}"] = "test" if held else "train"
             sub = {"negative": "test" if held else "negative",
                    "positive": "positive_test" if held else "positive"}[verdict]
         if verdict == "review":
             record = records.get(clip)
-            review.append({"clip": clip, "text": labels[clip], "conversation": talk,
+            review.append({"clip": clip, "text": labels[clip], "quick": (record or {}).get("quick", ""),
+                           "conversation": talk,
                            "record": json.dumps(record, ensure_ascii=False) if record else ""})
         if sub:
             counts[sub] += 1
             shutil.copy(path, os.path.join(hard, sub, f"{device}_{name}"))
+    with open(os.path.join(hard, "split.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, ["clip", "side"])
+        w.writeheader()
+        w.writerows({"clip": clip, "side": side} for clip, side in sorted(before.items()))
     with open(os.path.join(hard, "review.csv"), "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, ["clip", "text", "conversation", "record"])
+        w = csv.DictWriter(f, ["clip", "text", "quick", "conversation", "record"])
         w.writeheader()
         w.writerows(review)
     print(", ".join(f"{k} {v}" for k, v in counts.items()))
