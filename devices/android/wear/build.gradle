@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The watch app (Wear OS 4/5): a remote of the phone's assistant. A tile and a complication start
+// and end a conversation; the phone runs the core and decides where its audio goes (the car, a
+// headset, else the watch's microphone and speaker over the Data Layer). No core on the watch.
+android {
+    namespace 'dev.jarvis.wear'
+    compileSdk 34
+
+    defaultConfig {
+        // The Data Layer connects only apps with the same package name and signing key: the
+        // phone app's (dev.jarvis.phone, both debug builds signed with this computer's
+        // ~/.android/debug.keystore).
+        applicationId 'dev.jarvis.phone'
+        minSdk 30          // Wear OS 3; the owner's watch runs Wear OS 4/5 (API 33/34)
+        targetSdk 34       // sideloaded, never in a store
+        versionCode rootProject.ext.assistantVersionCode
+        versionName rootProject.ext.assistantVersionName
+    }
+
+    // The app's icon is the Fire TV app's (tools/make_icons.py writes it there), as the phone's.
+    sourceSets {
+        main.res.srcDirs += '../firetv/src/main/res'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    lint {
+        warningsAsErrors true
+    }
+}
+
+dependencies {
+    implementation 'com.google.android.gms:play-services-wearable:18.2.0'
+    implementation 'androidx.wear.tiles:tiles:1.4.1'
+    implementation 'androidx.wear.protolayout:protolayout:1.2.1'
+    implementation 'androidx.wear.protolayout:protolayout-expression:1.2.1'
+    implementation 'androidx.wear.watchface:watchface-complications-data-source:1.2.1'
+    implementation 'androidx.concurrent:concurrent-futures:1.2.0'
+}

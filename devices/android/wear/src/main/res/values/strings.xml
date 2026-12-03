@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The watch's texts, in the household's language as the phone app's. The assistant's name
+     comes from the phone's core (prompts.Name(), Assistant.name); assistant_default stands in
+     until the phone has said it. -->
+<resources>
+    <string name="assistant_default">Jarvis</string>
+    <string name="tile_label">Assistent</string>
+    <string name="complication_label">Assistent</string>
+    <string name="tile_hint">Tippen zum Sprechen</string>
+    <string name="tile_speaking">spricht</string>
+    <string name="tile_description">%1$s: Gespräch beginnen oder beenden</string>
+    <string name="state_idle">Bereit</string>
+    <string name="state_starting">Verbinde …</string>
+    <string name="state_listening">Ich höre</string>
+    <string name="state_thinking">Einen Moment</string>
+    <string name="state_error">Geht gerade nicht</string>
+    <string name="route_car">Im Auto</string>
+    <string name="route_headset">Über den Kopfhörer</string>
+    <string name="route_phone">Am Handy</string>
+    <string name="error_phone">Das Handy ist nicht erreichbar</string>
+    <string name="error_app">%1$s einmal auf dem Handy öffnen</string>
+    <string name="error_core">%1$s antwortet auf dem Handy nicht</string>
+</resources>

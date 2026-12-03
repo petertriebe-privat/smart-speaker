@@ -196,10 +196,23 @@ public final class AudioBridge {
         car = on;
     }
 
+    // connected: the core's button connection is up (a tap reaches Jarvis).
+    public boolean connected() {
+        return keys != null;
+    }
+
+    // inCar: Android Auto is connected (the watch shows where the conversation is heard).
+    public boolean inCar() {
+        return car;
+    }
+
     // For the car's screen (phone: car/JarvisScreen).
     public boolean inConversation() {
         return coreMic;
     }
+
+    // onConversationEnd: Jarvis says the conversation is over ("mic 0", or the core went away).
+    public volatile Runnable onConversationEnd;
 
     // talk: a conversation as a tap on the phone's button starts one (hands free).
     public void talk() {
@@ -329,16 +342,25 @@ public final class AudioBridge {
                     awaitUntil = 0;
                     focus(true);
                 } else if (l.equals("mic 0")) {
+                    boolean was = coreMic;
                     coreMic = false;
                     awaitUntil = 0;
                     if (!holding) focus(false);
                     holdTalk = false; // the conversation is over: the next one decides anew
+                    if (was) ended();
                 }
             }
         } finally {
             if (keys == out) keys = null;
+            boolean was = coreMic;
             coreMic = false;
+            if (was) ended();
         }
+    }
+
+    private void ended() {
+        Runnable r = onConversationEnd;
+        if (r != null) r.run();
     }
 
     // The microphone: what was heard, else silence, paced at real time by the 20 ms poll.
@@ -625,6 +647,13 @@ public final class AudioBridge {
 
     // headset: earbuds, a headset or the car to talk over.
     private boolean headset() {
+        return headsetBesides(java.util.Collections.emptyList());
+    }
+
+    // headsetBesides: a headset other than the devices named (the paired watch, which may offer
+    // itself to the phone as a Bluetooth headset for calls).
+    public boolean headsetBesides(java.util.Collection<String> except) {
+        if (am == null) return false;
         if (Build.VERSION.SDK_INT >= 31) {
             for (AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
                 switch (d.getType()) {
@@ -632,7 +661,8 @@ public final class AudioBridge {
                     case AudioDeviceInfo.TYPE_BLE_HEADSET:
                     case AudioDeviceInfo.TYPE_WIRED_HEADSET:
                     case AudioDeviceInfo.TYPE_USB_HEADSET:
-                        return true;
+                        if (!named(d, except)) return true;
+                        break;
                     default:
                         break;
                 }
@@ -644,10 +674,21 @@ public final class AudioBridge {
                 case AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
                 case AudioDeviceInfo.TYPE_WIRED_HEADSET:
                 case AudioDeviceInfo.TYPE_USB_HEADSET:
-                    return true;
+                    if (!named(d, except)) return true;
+                    break;
                 default:
                     break;
             }
+        }
+        return false;
+    }
+
+    private static boolean named(AudioDeviceInfo d, java.util.Collection<String> names) {
+        String product = String.valueOf(d.getProductName()).toLowerCase(java.util.Locale.ROOT).trim();
+        if (product.isEmpty()) return false;
+        for (String n : names) {
+            String name = n.toLowerCase(java.util.Locale.ROOT).trim();
+            if (!name.isEmpty() && (product.contains(name) || name.contains(product))) return true;
         }
         return false;
     }

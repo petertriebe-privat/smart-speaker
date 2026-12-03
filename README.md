@@ -243,6 +243,11 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   phone listens for it only while the app is open in front: false hits paused the music), a tap
   on Sprechen starts a conversation, a short tone says the car's microphone listens. A flight recorder keeps the app's log of
   each drive for debugging at home.
+  On the watch (Wear OS, a companion of the phone app): a tile with the assistant's animated
+  avatar and a complication for the watch face; a tap starts a conversation at once, a tap again
+  ends it, with a tick each time. The watch is the phone's remote: the conversation is heard in
+  the car while Android Auto is connected, else on Bluetooth earbuds or a headset, else on the
+  phone itself; the watch shows where, the state and the answer.
   Away from home on mobile data too, without a VPN: the house's services over the home gateway
   (the Pi) and the VPS, with a client certificate per phone ([services/home-gateway](services/home-gateway/README.md)).
 - The Echo's ring as a music display *(Echo)*.

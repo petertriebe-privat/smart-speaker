@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "jarvis-android"
-include ":shared", ":firetv", ":phone"
+include ":shared", ":firetv", ":phone", ":wear"

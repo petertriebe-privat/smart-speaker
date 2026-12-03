@@ -96,6 +96,19 @@
             </intent-filter>
         </service>
 
+        <!-- The watch (devices/android/wear): start and end of a conversation over the Data Layer
+             (watch/WatchListener); only Google Play services binds it, and only apps with this
+             package name and signing key reach it. -->
+        <service
+            android:name=".watch.WatchListener"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/jarvis/" />
+            </intent-filter>
+        </service>
+
         <!-- Configuration over ADB: devices/android/tools/install_phone.sh -->
         <activity
             android:name=".SetupActivity"

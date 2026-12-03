@@ -60,4 +60,7 @@ dependencies {
     implementation 'org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5'
     // Android Auto (car/): the Car App Library's templates on the car's screen
     implementation 'androidx.car.app:app:1.4.0'
+    // the watch (wear/, watch/WatchLink): the Wearable Data Layer; the phone app only, the Fire TV
+    // app does not get it
+    implementation 'com.google.android.gms:play-services-wearable:18.2.0'
 }
