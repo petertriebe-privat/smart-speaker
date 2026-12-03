@@ -7,7 +7,7 @@ plugins {
 // headset, else the watch's microphone and speaker over the Data Layer). No core on the watch.
 android {
     namespace 'dev.jarvis.wear'
-    compileSdk 34
+    compileSdk 35 // androidx.wear.tiles 1.6 needs 35 to compile against; targetSdk stays
 
     defaultConfig {
         // The Data Layer connects only apps with the same package name and signing key: the
