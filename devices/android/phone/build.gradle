@@ -62,5 +62,5 @@ dependencies {
     implementation 'androidx.car.app:app:1.4.0'
     // the watch (wear/, watch/WatchLink): the Wearable Data Layer; the phone app only, the Fire TV
     // app does not get it
-    implementation 'com.google.android.gms:play-services-wearable:18.2.0'
+    implementation 'com.google.android.gms:play-services-wearable:20.0.1'
 }
