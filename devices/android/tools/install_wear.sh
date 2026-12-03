@@ -30,7 +30,6 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 export ANDROID_HOME=${ANDROID_HOME:-'E:\Android\sdk'}
 export JAVA_HOME=${JAVA_HOME_17:-'E:\Android\jdk17'}
 adb="$(cygpath -u "$ANDROID_HOME" 2>/dev/null || echo "$ANDROID_HOME")/platform-tools/adb"
-pkg=dev.jarvis.phone
 
 if [ -z "$SKIP_BUILD" ]; then
     (cd "$here" && ./gradlew --quiet :wear:assembleDebug)
