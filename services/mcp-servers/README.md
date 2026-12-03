@@ -10,6 +10,12 @@ only gets the tokens of the servers it may use.
 | `/google/mcp` | `gmail_search`, `gmail_read`, `gmail_attachment`, `gmail_labels`, `gmail_create_label`, `gmail_modify`, `drive_list`, `drive_put`, `drive_get`, `calendar_events`, `contacts_search` | Gmail read, labels and archive (needs `gmail.modify`; trash and spam refused); calendars, contacts read only; Drive limited to one folder |
 | `/n8n/mcp` | `n8n_workflows`, `n8n_get_workflow`, `n8n_create_workflow`, `n8n_update_workflow`, `n8n_activate_workflow`, `n8n_executions`, `n8n_execution` | build and change workflows; no deactivating or deleting |
 
+`/google/mcp` still calls Google's REST APIs. From 2027-02-01 Google wants agents to use its hosted
+Workspace MCP servers instead; agents cannot be pointed at those directly (their access token
+expires after an hour, and this server's policy, one Drive folder and no trash, would be lost). The
+planned replacement is a token-refreshing, tool-filtering proxy route here:
+`devices/echo/docs/23-google-mcp.md`, "The server agent".
+
 ## Configuration (environment)
 
 | Variable | Meaning |

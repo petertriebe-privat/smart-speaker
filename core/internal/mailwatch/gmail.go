@@ -29,6 +29,23 @@ func (s *Service) gmailDo(ctx context.Context, box Mailbox, method, path string,
 	if s.Google == nil {
 		return 0, errors.New("Error: Google is not configured")
 	}
+	if box.Secret == "" { // the admin's own mailbox: over Google's Gmail MCP server where it has the tool
+		ws, wsErr := s.Google.MCP()
+		if ws != nil || wsErr != nil {
+			err := gmailMCP(ctx, ws, method, path, in, out)
+			switch {
+			case err == nil:
+				return 200, nil
+			case errors.Is(err, errNotMapped): // profile, history, attachments: REST
+			case errors.Is(err, errNeedsMCP):
+				return 0, wsErr
+			case strings.Contains(strings.ToLower(err.Error()), "not found"):
+				return 404, err
+			default:
+				return 0, err
+			}
+		}
+	}
 	var body []byte
 	contentType := ""
 	if in != nil {

@@ -165,6 +165,13 @@ func (d *device) setupServices() {
 		ClientID: secrets.String("GOOGLE_CLIENT_ID"), ClientSecret: secrets.String("GOOGLE_CLIENT_SECRET"),
 		WebClientID: secrets.String("GOOGLE_WEB_CLIENT_ID"), WebClientSecret: secrets.String("GOOGLE_WEB_CLIENT_SECRET"),
 		RefreshToken: secrets.String("GOOGLE_REFRESH_TOKEN"),
+		// the agentic client for Google's hosted MCP servers (devices/echo/docs/23-google-mcp.md)
+		Agent: google.AgentCredentials{
+			ClientID: secrets.String("GOOGLE_AGENT_CLIENT_ID"), ClientSecret: secrets.String("GOOGLE_AGENT_CLIENT_SECRET"),
+			WebClientID:     secrets.String("GOOGLE_AGENT_WEB_CLIENT_ID"),
+			WebClientSecret: secrets.String("GOOGLE_AGENT_WEB_CLIENT_SECRET"),
+			RefreshToken:    secrets.String("GOOGLE_AGENT_REFRESH_TOKEN"),
+		},
 	})
 	s.google.Hooks.Busy = func() bool { return d.anyOpen() }
 	s.google.Hooks.RelayURL = secrets.String("WHATSAPP_RELAY_URL")
@@ -336,6 +343,7 @@ func (d *device) setupServices() {
 	}
 	// Further MCP servers the admin connected (connect_mcp_server); config in state_dir/mcp.json.
 	s.mcp = mcpservers.New()
+	s.mcp.GoogleToken = s.google.AgentToken() // "auth": "google" for Google's hosted MCP servers
 	s.mcp.AddTools(r)
 	s.telegram.Button = s.mcp.CallDevice // approval buttons of the server agent (#57)
 	assistant.MCPSummary = s.mcp.Summary

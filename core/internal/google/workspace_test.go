@@ -1,0 +1,303 @@
+package google
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"echo-assistant/internal/prompts"
+	"echo-assistant/internal/store"
+	"echo-assistant/internal/tools"
+)
+
+// fakeMCP is a Workspace MCP server: tools answer from handlers; every call is recorded. A token
+// in reject is refused once with HTTP 401.
+type fakeMCP struct {
+	mu       sync.Mutex
+	handlers map[string]func(args map[string]any) any
+	calls    []fakeCall
+	reject   map[string]bool
+	bearers  []string
+}
+
+type fakeCall struct {
+	tool string
+	args map[string]any
+}
+
+func (f *fakeMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID     any    `json:"id"`
+		Method string `json:"method"`
+		Params struct {
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		} `json:"params"`
+	}
+	json.NewDecoder(r.Body).Decode(&req)
+	bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	f.mu.Lock()
+	f.bearers = append(f.bearers, bearer)
+	if f.reject[bearer] {
+		delete(f.reject, bearer)
+		f.mu.Unlock()
+		w.WriteHeader(401)
+		return
+	}
+	f.mu.Unlock()
+	var result any
+	switch req.Method {
+	case "initialize":
+		result = map[string]any{"protocolVersion": "2025-06-18", "serverInfo": map[string]any{"name": "fake"}}
+	case "tools/call":
+		f.mu.Lock()
+		f.calls = append(f.calls, fakeCall{req.Params.Name, req.Params.Arguments})
+		h := f.handlers[req.Params.Name]
+		f.mu.Unlock()
+		if h == nil {
+			result = map[string]any{"isError": true, "content": []any{map[string]any{"type": "text", "text": "unknown tool"}}}
+			break
+		}
+		out := h(req.Params.Arguments)
+		text, _ := json.Marshal(out)
+		result = map[string]any{"content": []any{map[string]any{"type": "text", "text": string(text)}}, "structuredContent": out}
+	default: // notifications
+		w.WriteHeader(202)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+}
+
+func (f *fakeMCP) last(tool string) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := len(f.calls) - 1; i >= 0; i-- {
+		if f.calls[i].tool == tool {
+			return f.calls[i].args
+		}
+	}
+	return nil
+}
+
+// fakeTokens is Google's token endpoint: every refresh gives the next token "tok<n>".
+type fakeTokens struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (f *fakeTokens) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r.ParseForm()
+	f.mu.Lock()
+	f.n++
+	n := f.n
+	f.mu.Unlock()
+	if r.Form.Get("refresh_token") != "agent-refresh" || r.Form.Get("client_id") != "agent-id" {
+		w.WriteHeader(400)
+		w.Write([]byte(`{"error": "invalid_grant"}`))
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]any{"access_token": "tok" + string(rune('0'+n)), "expires_in": 3600})
+}
+
+// agentAccount: an account whose REST client is the fake Drive and whose agentic client talks to
+// a fake MCP server and token endpoint.
+func agentAccount(t *testing.T, handlers map[string]func(map[string]any) any) (*Account, *fakeMCP, *fakeTokens, *fakeDrive) {
+	a, drive := fakeAccount(t)
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Skip("no time zone data")
+	}
+	oldLocal := time.Local
+	time.Local = berlin
+	f := &fakeMCP{handlers: handlers, reject: map[string]bool{}}
+	tokens := &fakeTokens{}
+	mcpServer, tokenServer := httptest.NewServer(f), httptest.NewServer(tokens)
+	oldTokenURL := tokenURL
+	t.Cleanup(func() {
+		mcpServer.Close()
+		tokenServer.Close()
+		tokenURL = oldTokenURL
+		time.Local = oldLocal
+	})
+	a.agent = newAccount(Credentials{ClientID: "agent-id", ClientSecret: "agent-secret", RefreshToken: "agent-refresh"},
+		agentSavedFile, agentPendingFile, AgentScopes, true)
+	a.ws = newWorkspace(a.agent)
+	a.SetMCPEndpoints(mcpServer.URL, tokenServer.URL)
+	return a, f, tokens, drive
+}
+
+// The access token is fetched once for all products, and a refused one is renewed once.
+func TestWorkspaceToken(t *testing.T) {
+	a, f, tokens, _ := agentAccount(t, map[string]func(map[string]any) any{
+		"list_task_lists": func(map[string]any) any { return map[string]any{"taskLists": []any{}} },
+		"list_calendars":  func(map[string]any) any { return map[string]any{"calendars": []any{}} },
+	})
+	f.reject["tok1"] = true
+	if _, err := a.ws.mcpCall("tasks", "list_task_lists", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ws.mcpCall("calendar", "list_calendars", nil); err != nil {
+		t.Fatal(err)
+	}
+	if tokens.n != 2 {
+		t.Errorf("%d token requests, want 2 (the first refused)", tokens.n)
+	}
+	for _, b := range f.bearers[1:] {
+		if b != "tok2" {
+			t.Errorf("bearer %q after the renewal, want tok2 (%v)", b, f.bearers)
+		}
+	}
+	if !a.Agentic() {
+		t.Error("Agentic() = false with an agent login")
+	}
+}
+
+// A refused refresh token: the agent login needs a renewal; nothing falls back to REST.
+func TestWorkspaceLoginRefused(t *testing.T) {
+	a, _, _, _ := agentAccount(t, nil)
+	a.agent.creds.RefreshToken = "revoked"
+	_, err := a.ws.mcpCall("tasks", "list_task_lists", nil)
+	if err == nil || !strings.HasPrefix(err.Error(), "Error:") || !a.agent.loginNeeded() {
+		t.Errorf("err %v, login needed %v", err, a.agent.loginNeeded())
+	}
+}
+
+func TestCalendarMCP(t *testing.T) {
+	a, f, _, _ := agentAccount(t, map[string]func(map[string]any) any{
+		"list_calendars": func(map[string]any) any {
+			return map[string]any{"calendars": []any{map[string]any{"id": "family@group.calendar.google.com", "summary": "Familie"},
+				map[string]any{"id": "me@example.com", "summary": "me@example.com"}}}
+		},
+		"list_events": func(args map[string]any) any {
+			dentist := map[string]any{"id": "e1", "summary": "Zahnarzt", "start": map[string]any{"dateTime": "2026-12-01T08:00:00Z"},
+				"end": map[string]any{"dateTime": "2026-12-01T09:00:00Z"}}
+			switch args["calendarId"] {
+			case nil:
+				return map[string]any{"accessRole": "owner", "events": []any{dentist}}
+			case "me@example.com": // the main calendar again under its address
+				return map[string]any{"accessRole": "owner", "events": []any{dentist}}
+			}
+			return map[string]any{"accessRole": "reader", "events": []any{map[string]any{"id": "e2", "summary": "Ferien",
+				"start": map[string]any{"date": "2026-12-01"}, "end": map[string]any{"date": "2026-12-02"}}}}
+		},
+		"create_event": func(args map[string]any) any { return map[string]any{"id": "new1", "summary": args["summary"]} },
+	})
+	text := a.listEvents(map[string]any{"from": "2026-12-01", "to": "2026-12-01"}, tools.Context{})
+	for _, want := range []string{"Di 01.12.2026 09:00–10:00: Zahnarzt [id e1]", "Ferien | calendar: Familie | info\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in\n%s", want, text)
+		}
+	}
+	if strings.Count(text, "Zahnarzt") != 1 {
+		t.Errorf("the main calendar's event twice:\n%s", text)
+	}
+	args := f.last("list_events")
+	if args["startTime"] != "2026-12-01T00:00:00" || args["endTime"] != "2026-12-02T00:00:00" ||
+		args["timeZone"] != prompts.Text("CALENDAR_TIMEZONE") {
+		t.Errorf("list_events args %v", args)
+	}
+
+	out := a.createEvent(map[string]any{"title": "Urlaub", "date": "2026-12-03", "time": "", "end_date": "2026-12-04"}, tools.Context{})
+	args = f.last("create_event")
+	if args["allDay"] != true || args["startTime"] != "2026-12-03T00:00:00" || args["endTime"] != "2026-12-05T00:00:00" {
+		t.Errorf("all-day create_event args %v", args)
+	}
+	if !strings.Contains(out, "[id new1]") {
+		t.Errorf("created: %s", out)
+	}
+	a.createEvent(map[string]any{"title": "Friseur", "date": "2026-12-03", "time": "10:00", "duration_minutes": 30.0}, tools.Context{})
+	args = f.last("create_event")
+	if args["allDay"] != false || args["startTime"] != "2026-12-03T10:00:00" || args["endTime"] != "2026-12-03T10:30:00" {
+		t.Errorf("timed create_event args %v", args)
+	}
+}
+
+func TestTodosMCP(t *testing.T) {
+	a, f, _, _ := agentAccount(t, map[string]func(map[string]any) any{
+		"list_task_lists": func(map[string]any) any {
+			return map[string]any{"taskLists": []any{map[string]any{"id": "L1", "title": "Meine Aufgaben"}}}
+		},
+		"create_task": func(args map[string]any) any {
+			return map[string]any{"id": "T1", "taskListId": "L1", "title": args["title"], "scheduledDate": args["scheduledDate"]}
+		},
+		"complete_task": func(args map[string]any) any {
+			return map[string]any{"id": args["taskId"], "title": "Milch", "completed": true}
+		},
+		"list_tasks": func(args map[string]any) any {
+			return map[string]any{"tasks": []any{map[string]any{"id": "T1", "taskListId": "L1", "title": "Milch", "scheduledDate": "2026-12-05"}}}
+		},
+	})
+	out := a.addTodo(map[string]any{"title": "Milch", "due": "2026-12-05"}, tools.Context{})
+	if !strings.Contains(out, "Milch | due 05.12.2026 [id mcp:L1/T1]") {
+		t.Errorf("add_todo: %s", out)
+	}
+	if args := f.last("create_task"); args["taskListId"] != "L1" || args["scheduledDate"] != "2026-12-05" {
+		t.Errorf("create_task args %v", args)
+	}
+	out = a.changeTodo(map[string]any{"id": "mcp:L1/T1", "action": "complete"}, tools.Context{})
+	if !strings.HasPrefix(out, "Done:") || f.last("complete_task")["taskId"] != "T1" {
+		t.Errorf("complete: %s", out)
+	}
+	due, err := a.DueTodos("2026-12-06")
+	if err != nil || len(due) != 1 || due[0].ID != "mcp:L1/T1" || due[0].Due != "2026-12-05" {
+		t.Errorf("DueTodos %v %v", due, err)
+	}
+	filter, _ := f.last("list_tasks")["filter"].(map[string]any)
+	if filter["state"] != "UNCOMPLETED" || dig(filter, "timeFilter", "endDate") != "2026-12-06" {
+		t.Errorf("list_tasks filter %v", filter)
+	}
+	if !a.TodoRefCurrent("mcp:L1/T1") || a.TodoRefCurrent("L1/T1") {
+		t.Error("TodoRefCurrent does not tell the two kinds of ids apart")
+	}
+}
+
+// The sheet is found in the Drive folder (REST), its values go over MCP.
+func TestSheetsMCP(t *testing.T) {
+	a, f, _, drive := agentAccount(t, map[string]func(map[string]any) any{
+		"append_values": func(map[string]any) any {
+			return map[string]any{"updates": map[string]any{"updatedRange": "Tabellenblatt1!A7:C7"}}
+		},
+	})
+	root := drive.add(prompts.Name(), folderMIME, "root", "", map[string]string{"assistant": "root"})
+	tables := drive.add(sheetsFolder, folderMIME, root.id, "", nil)
+	sheet := drive.add("Ausgaben", sheetMIME, tables.id, "", nil)
+	out := a.addSheetRow(map[string]any{"sheet": "Ausgaben", "values": []any{"2026-12-01", "Brot", 3.5}}, tools.Context{})
+	if !strings.HasPrefix(out, "Row 7 added") {
+		t.Errorf("add_sheet_row: %s", out)
+	}
+	args := f.last("append_values")
+	if args["spreadsheetId"] != sheet.id || args["range"] != "A1" {
+		t.Errorf("append_values args %v", args)
+	}
+	if rows, _ := args["values"].([]any); len(rows) != 1 {
+		t.Errorf("append_values values %v", args["values"])
+	}
+}
+
+// Without an agent login everything stays on REST until GOOGLE_REST_UNTIL; after it, not.
+func TestRESTFallback(t *testing.T) {
+	store.Dir = t.TempDir()
+	a := New(Credentials{ClientID: "c", ClientSecret: "s", RefreshToken: "r",
+		Agent: AgentCredentials{WebClientID: "w", WebClientSecret: "ws"}}) // agentic client, never logged in
+	if a.ws == nil || a.Agentic() {
+		t.Fatal("agentic client not set up as expected")
+	}
+	if ws, err := a.workspace(); restAllowed(time.Now()) && (ws != nil || err != nil) {
+		t.Errorf("before the cutoff: ws %v err %v, want REST", ws, err)
+	}
+	if !restAllowed(time.Date(2027, 1, 31, 23, 0, 0, 0, time.UTC)) || restAllowed(time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Error("GOOGLE_REST_UNTIL is not 2027-02-01")
+	}
+	if !restAllowed(time.Unix(0, 0)) {
+		t.Error("before the clock is set REST must be allowed")
+	}
+	if !IsWorkspaceMCP("https://calendarmcp.googleapis.com/mcp/v1self") || IsWorkspaceMCP("https://evil.example/x.googleapis.com") ||
+		IsWorkspaceMCP("http://calendarmcp.googleapis.com/mcp/v1") || IsWorkspaceMCP("https://googleapis.com.evil.example/mcp") {
+		t.Error("IsWorkspaceMCP")
+	}
+}

@@ -36,6 +36,7 @@ type calendarState struct {
 	mu    sync.Mutex
 	cache []calendar
 	at    time.Time
+	own   map[string]bool // MCP: calendar id -> the user's own (from list_events' accessRole)
 }
 
 func eventsPath(calendarID string) string {
@@ -52,6 +53,19 @@ func (a *Account) calendars() ([]calendar, error) {
 		return out, nil
 	}
 	a.cal.mu.Unlock()
+	ws, err := a.workspace()
+	if err != nil {
+		return nil, err
+	}
+	if ws != nil {
+		out, err := a.mcpCalendars(ws)
+		if err == nil {
+			a.cal.mu.Lock()
+			a.cal.cache, a.cal.at = append([]calendar(nil), out...), time.Now()
+			a.cal.mu.Unlock()
+		}
+		return out, err
+	}
 	ctx, cancel := callContext()
 	defer cancel()
 	var answer map[string]any
@@ -102,6 +116,9 @@ func (a *Account) calendarByID(id string) calendar {
 		if all, err := a.calendars(); err == nil {
 			for _, c := range all {
 				if c.ID == id {
+					a.cal.mu.Lock()
+					c.Own = c.Own || a.cal.own[id] // MCP: learnt from its events
+					a.cal.mu.Unlock()
 					return c
 				}
 			}
@@ -123,7 +140,8 @@ func declined(event map[string]any) bool {
 // calendars, not declined. Holidays, school and other subscribed calendars are information only.
 func blocking(event map[string]any, c calendar) bool {
 	transparency := digS(event, "transparency")
-	return c.Own && transparency != "transparent" && !declined(event)
+	free := transparency == "transparent" || digS(event, "availability") == "AVAILABILITY_FREE" // the MCP server's name
+	return c.Own && !free && !declined(event)
 }
 
 // splitEventID: "<calendar id>/<event id>" for events outside the main calendar, else the event
@@ -255,6 +273,11 @@ func (a *Account) forEachEvent(start, end time.Time, query string, found func(ev
 	all, err := a.calendars()
 	if err != nil {
 		return false, err
+	}
+	if ws, err := a.workspace(); err != nil {
+		return false, err
+	} else if ws != nil {
+		return a.mcpForEachEvent(ws, all, start, end, query, maxEvents, found)
 	}
 	for _, c := range all {
 		path := fmt.Sprintf("%s?singleEvents=true&orderBy=startTime&maxResults=%d&timeZone=%s&timeMin=%s&timeMax=%s&fields=%s",
@@ -451,6 +474,18 @@ func (a *Account) createEvent(args map[string]any, _ tools.Context) string {
 	if invalid := setTimes(event, date, clock, minutes, endDate); invalid != "" {
 		return invalid
 	}
+	ws, err := a.workspace()
+	if err != nil {
+		return err.Error()
+	}
+	if ws != nil {
+		id, err := mcpCreate(ws, event)
+		if err != nil {
+			return err.Error()
+		}
+		event["id"] = id
+		return "Created:\n" + describe(event, mainCalendar())
+	}
 	ctx, cancel := callContext()
 	defer cancel()
 	var created map[string]any
@@ -465,6 +500,21 @@ func (a *Account) createEvent(args map[string]any, _ tools.Context) string {
 func (a *Account) fetchEvent(id string) (map[string]any, error) {
 	if id == "" {
 		return nil, fmt.Errorf("Error: id missing (from list_events)")
+	}
+	if ws, err := a.workspace(); err != nil {
+		return nil, err
+	} else if ws != nil {
+		event, err := mcpGet(ws, id)
+		if err != nil {
+			return nil, err
+		}
+		if event == nil {
+			return nil, fmt.Errorf("Error: no event with this id (call list_events first)")
+		}
+		if digS(event, "status") == "cancelled" {
+			return nil, fmt.Errorf("Error: this event is already deleted")
+		}
+		return event, nil
 	}
 	ctx, cancel := callContext()
 	defer cancel()
@@ -491,6 +541,10 @@ func (a *Account) updateEvent(args map[string]any, _ tools.Context) string {
 	event, err := a.fetchEvent(id)
 	if err != nil {
 		return err.Error()
+	}
+	before := make(map[string]any, len(event)) // for the MCP server's update: only what changed
+	for k, v := range event {
+		before[k] = v
 	}
 	// The backend fills the parameters it does not change with "" and 0 (strict schemas): those
 	// mean unchanged. On 24.10.2026 changing only the place sent title "" and blanked the title.
@@ -559,15 +613,25 @@ func (a *Account) updateEvent(args map[string]any, _ tools.Context) string {
 	if !changed {
 		return "Error: nothing to change given"
 	}
+	calendarID, _ := splitEventID(id)
+	if ws, err := a.workspace(); err != nil {
+		return err.Error()
+	} else if ws != nil {
+		if err := mcpUpdate(ws, id, before, event); err != nil {
+			return err.Error()
+		}
+		return "Changed:\n" + describe(event, a.calendarByID(calendarID))
+	}
 	ctx, cancel := callContext()
 	defer cancel()
 	if err := a.JSON(ctx, "PUT", eventPath(id), event, nil); err != nil {
 		return err.Error()
 	}
-	calendarID, _ := splitEventID(id)
 	return "Changed:\n" + describe(event, a.calendarByID(calendarID))
 }
 
+// deleteEvent: over REST in any case (the REST client): the MCP server has delete_event on /mcp/v1
+// only, behind an approval by form elicitation (workspace.go).
 func (a *Account) deleteEvent(args map[string]any, _ tools.Context) string {
 	a.refreshAgenda() // the agenda of the next conversation shows the change
 	id, _ := argString(args, "id")
@@ -631,22 +695,41 @@ func (a *Account) findFreeTime(args map[string]any, _ tools.Context) string {
 	if err != nil {
 		return err.Error()
 	}
+	ws, err := a.workspace()
+	if err != nil {
+		return err.Error()
+	}
 	var busy []interval
 	for _, c := range all {
+		var items []any
+		if ws != nil { // whether a calendar is the user's own comes with its events
+			events, _, err := a.mcpEvents(ws, &c, first, addDays(last, 1), "", 250)
+			if err != nil && c.Primary {
+				return err.Error()
+			} else if err != nil {
+				continue // a broken subscription blocks nothing
+			}
+			for _, event := range events {
+				items = append(items, event)
+			}
+		}
 		if !c.Own {
 			continue // subscribed calendars never block
 		}
-		path := eventsPath(c.ID) + "?singleEvents=true&maxResults=250&timeZone=" + enc(prompts.Text("CALENDAR_TIMEZONE")) +
-			"&timeMin=" + enc(utcStamp(first)) + "&timeMax=" + enc(utcStamp(addDays(last, 1))) +
-			"&fields=" + enc("items(start,end,transparency,attendees(self,responseStatus))")
-		ctx, cancel := callContext()
-		var answer map[string]any
-		err := a.get(ctx, path, &answer)
-		cancel()
-		if err != nil {
-			return err.Error()
+		if ws == nil {
+			path := eventsPath(c.ID) + "?singleEvents=true&maxResults=250&timeZone=" + enc(prompts.Text("CALENDAR_TIMEZONE")) +
+				"&timeMin=" + enc(utcStamp(first)) + "&timeMax=" + enc(utcStamp(addDays(last, 1))) +
+				"&fields=" + enc("items(start,end,transparency,attendees(self,responseStatus))")
+			ctx, cancel := callContext()
+			var answer map[string]any
+			err := a.get(ctx, path, &answer)
+			cancel()
+			if err != nil {
+				return err.Error()
+			}
+			items = digL(answer, "items")
 		}
-		for _, item := range digL(answer, "items") {
+		for _, item := range items {
 			event, _ := item.(map[string]any)
 			if event == nil || !blocking(event, c) {
 				continue

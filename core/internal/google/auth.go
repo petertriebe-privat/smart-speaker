@@ -7,6 +7,7 @@ package google
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,9 +24,11 @@ import (
 	"echo-assistant/internal/store"
 )
 
-const tokenURL = "https://oauth2.googleapis.com/token"
+// tokenURL: Google's token endpoint (a variable for the tests).
+var tokenURL = "https://oauth2.googleapis.com/token"
 
-// Scopes as SCOPES in tools/google_auth.py.
+// Scopes as SCOPES in tools/google_auth.py: the REST client (the non-agentic one once the agentic
+// client is set up, workspace.go).
 var Scopes = []string{
 	"https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.readonly",
 	"https://www.googleapis.com/auth/contacts", "https://www.googleapis.com/auth/drive",
@@ -40,6 +43,22 @@ type Credentials struct {
 	ClientID, ClientSecret       string // installed-app client (tools/google_auth.py)
 	WebClientID, WebClientSecret string // web client (login renewal through the relay)
 	RefreshToken                 string
+	// Agent: the second OAuth client, created with "Use this client for an AI-powered agent", for
+	// Google's hosted Workspace MCP servers (workspace.go). Empty: no agentic client.
+	Agent AgentCredentials
+}
+
+// AgentCredentials: the agentic client (GOOGLE_AGENT_* in secrets.h), the same shape as the REST
+// client's: a desktop client for tools/google_auth.py --mcp and/or a web client for the renewal by
+// link.
+type AgentCredentials struct {
+	ClientID, ClientSecret       string
+	WebClientID, WebClientSecret string
+	RefreshToken                 string
+}
+
+func (c AgentCredentials) set() bool {
+	return (c.ClientID != "" && c.ClientSecret != "") || (c.WebClientID != "" && c.WebClientSecret != "")
 }
 
 type token struct {
@@ -65,6 +84,15 @@ type Account struct {
 	drv      *Drive
 	drvOnce  sync.Once
 	warmedUp atomic.Bool // searchContacts needs one warm-up request
+
+	// Which login this is: the files it keeps and the scopes its link asks for ("" / nil: the
+	// REST client's).
+	savedFile, pendingFile string
+	scopes                 []string
+	agentic                bool
+	// The agentic login and the hosted MCP servers it reaches (nil: no agentic client).
+	agent *Account
+	ws    *Workspace
 }
 
 // APIError: a Google API answered with a non-2xx status. Error() starts with "Error: " like
@@ -92,13 +120,50 @@ type saved struct {
 
 const savedFile = "google.json"
 
+// New: the account with its REST client and, with c.Agent, the agentic client for the hosted
+// Workspace MCP servers.
 func New(c Credentials) *Account {
-	a := &Account{creds: c, http: netx.Client(60 * time.Second), tokens: map[string]*token{}}
+	a := newAccount(c, savedFile, pendingFile, Scopes, false)
+	if c.Agent.set() {
+		a.agent = newAccount(Credentials{ClientID: c.Agent.ClientID, ClientSecret: c.Agent.ClientSecret,
+			WebClientID: c.Agent.WebClientID, WebClientSecret: c.Agent.WebClientSecret,
+			RefreshToken: c.Agent.RefreshToken}, agentSavedFile, agentPendingFile, AgentScopes, true)
+		a.ws = newWorkspace(a.agent)
+	}
+	return a
+}
+
+func newAccount(c Credentials, savedName, pendingName string, scopes []string, agentic bool) *Account {
+	a := &Account{creds: c, http: netx.Client(60 * time.Second), tokens: map[string]*token{},
+		savedFile: savedName, pendingFile: pendingName, scopes: scopes, agentic: agentic}
 	var s saved
-	if store.LoadJSON(savedFile, &s) && s.RefreshToken != "" {
+	if store.LoadJSON(savedName, &s) && s.RefreshToken != "" {
 		a.creds.RefreshToken, a.web = s.RefreshToken, s.Web
 	}
 	return a
+}
+
+// savedName, pendingName, scopeList: this login's files and scopes (test accounts are built without).
+func (a *Account) savedName() string   { return cmp.Or(a.savedFile, savedFile) }
+func (a *Account) pendingName() string { return cmp.Or(a.pendingFile, pendingFile) }
+func (a *Account) scopeList() []string {
+	if a.scopes != nil {
+		return a.scopes
+	}
+	return Scopes
+}
+
+// hasLogin: a refresh token and the client it belongs to.
+func (a *Account) hasLogin() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.creds.RefreshToken == "" {
+		return false
+	}
+	if a.web {
+		return a.creds.WebClientID != "" && a.creds.WebClientSecret != ""
+	}
+	return a.creds.ClientID != "" && a.creds.ClientSecret != ""
 }
 
 func (a *Account) Configured() bool {
@@ -111,7 +176,7 @@ func (a *Account) SetRefreshToken(refresh string, web bool) error {
 	a.creds.RefreshToken, a.web, a.LoginNeeded = refresh, web, false
 	a.tokens = map[string]*token{}
 	a.mu.Unlock()
-	return store.SaveJSON(savedFile, saved{refresh, web})
+	return store.SaveJSON(a.savedName(), saved{refresh, web})
 }
 
 func (a *Account) accessToken(ctx context.Context, refresh string) (string, error) {

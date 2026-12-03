@@ -308,15 +308,24 @@ func (d *device) pullMirror() error {
 // applyLogins: the Google login and the MCP servers of the primary are this device's too.
 func (d *device) applyLogins(files map[string][]byte) {
 	dir := d.cfg.Settings.StateDir
-	if g, ok := files["google.json"]; ok && d.svc.google != nil {
-		current, _ := os.ReadFile(filepath.Join(dir, "google.json"))
+	// google_agent.json: the agent login for Google's MCP servers (devices/echo/docs/23-google-mcp.md)
+	for _, name := range []string{"google.json", "google_agent.json"} {
+		g, ok := files[name]
+		if !ok || d.svc.google == nil {
+			continue
+		}
+		current, _ := os.ReadFile(filepath.Join(dir, name))
 		var saved struct {
 			RefreshToken string `json:"refresh_token"`
 			Web          bool   `json:"web"`
 		}
 		if !bytes.Equal(current, g) && json.Unmarshal(g, &saved) == nil && saved.RefreshToken != "" {
-			if err := d.svc.google.SetRefreshToken(saved.RefreshToken, saved.Web); err == nil {
-				log.Print("[Failover] Google login taken from the primary")
+			set := d.svc.google.SetRefreshToken
+			if name == "google_agent.json" {
+				set = d.svc.google.SetAgentRefreshToken
+			}
+			if err := set(saved.RefreshToken, saved.Web); err == nil {
+				log.Printf("[Failover] Google login (%s) taken from the primary", name)
 			}
 		}
 	}

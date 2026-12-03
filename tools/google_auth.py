@@ -4,6 +4,7 @@ Usage:
     python tools/google_auth.py path/to/client_secret_XXXX.json
     python tools/google_auth.py --gmail-only path/to/client_secret_XXXX.json
     python tools/google_auth.py --agent OUTFILE [path/to/client_secret_XXXX.json]
+    python tools/google_auth.py --mcp [path/to/client_secret_XXXX.json]
 
 Opens the browser for consent (loopback redirect on 127.0.0.1), exchanges the code
 for a refresh token, checks it against the Calendar, People, Drive, Tasks and Gmail APIs and writes
@@ -18,6 +19,11 @@ Gmail to read and sort (gmail.modify), calendar and contacts read only, plus dri
 sees exactly the files of the assistant's app.
 Uses the assistant's client from secrets.h unless a client JSON is given; writes client id, secret and
 refresh token as JSON to OUTFILE (nothing printed, secrets.h unchanged).
+--mcp: the agentic client for Google's hosted Workspace MCP servers (devices/echo/docs/23-google-mcp.md).
+Its Desktop client must be created with "Use this client for an AI-powered agent" (else Google answers
+"invalid token"). Asks for the scopes the MCP tools need (MCP_SCOPES), checks the login against the
+Calendar MCP server and writes GOOGLE_AGENT_CLIENT_ID, GOOGLE_AGENT_CLIENT_SECRET and
+GOOGLE_AGENT_REFRESH_TOKEN into local/secrets.h (client from the JSON, else from those entries).
 Standard library only.
 """
 
@@ -49,6 +55,16 @@ AGENT_SCOPES = [
     "https://www.googleapis.com/auth/calendar.readonly",
     "https://www.googleapis.com/auth/contacts.readonly",
 ]
+# The agentic client (--mcp), as AgentScopes in core/internal/google/workspace.go.
+MCP_SCOPES = [
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",  # list_calendars
+    "https://www.googleapis.com/auth/calendar.events",                 # list/get/create/update_event
+    "https://www.googleapis.com/auth/tasks",                           # the Tasks MCP tools
+    "https://www.googleapis.com/auth/spreadsheets",                    # get/append/update_values
+    "https://www.googleapis.com/auth/gmail.modify",                    # search, read, labels, trash; never sends
+    "https://www.googleapis.com/auth/contacts.readonly",               # People search_contacts
+]
+MCP_CHECK_URL = "https://calendarmcp.googleapis.com/mcp/v1self"
 SECRETS_H = os.path.join(os.path.dirname(__file__), "..", "local", "secrets.h")
 
 
@@ -61,16 +77,32 @@ def load_client(path):
     return client["client_id"], client["client_secret"]
 
 
-def client_from_secrets():
+def client_from_secrets(prefix="GOOGLE"):
     with open(os.path.normpath(SECRETS_H), encoding="utf-8") as f:
         text = f.read()
-    values = {}
-    for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"):
+    values = []
+    for name in (f"{prefix}_CLIENT_ID", f"{prefix}_CLIENT_SECRET"):
         match = re.search(rf'^#define {name} "([^"]+)"', text, re.M)
         if not match:
             sys.exit(f"{name} fehlt in secrets.h: Client-JSON angeben.")
-        values[name] = match.group(1)
-    return values["GOOGLE_CLIENT_ID"], values["GOOGLE_CLIENT_SECRET"]
+        values.append(match.group(1))
+    return values[0], values[1]
+
+
+def mcp_check(token):
+    """tools/list of the Calendar MCP server: whether Google takes the token (an agentic client)."""
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
+    req = urllib.request.Request(MCP_CHECK_URL, data=body, headers={
+        "Authorization": "Bearer " + token, "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            text = r.read().decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        return f"Fehler {e.code}: {e.read().decode(errors='replace')[:300]}"
+    except OSError as e:
+        return f"nicht erreichbar: {e}"
+    return "ok ({} Werkzeuge)".format(text.count('"name"'))
 
 
 def wait_for_code(port_holder, state):
@@ -137,6 +169,7 @@ def write_secrets(values):
 def main():
     args = sys.argv[1:]
     gmail_only = "--gmail-only" in args
+    mcp = "--mcp" in args
     agent_out = None
     if "--agent" in args:
         i = args.index("--agent")
@@ -144,11 +177,12 @@ def main():
             sys.exit(__doc__)
         agent_out = args[i + 1]
         del args[i:i + 2]
-    args = [a for a in args if a != "--gmail-only"]
-    if len(args) != 1 and not (agent_out and not args):
+    args = [a for a in args if a not in ("--gmail-only", "--mcp")]
+    if len(args) != 1 and not ((agent_out or mcp) and not args):
         sys.exit(__doc__)
-    scopes = AGENT_SCOPES if agent_out else GMAIL_SCOPES if gmail_only else SCOPES
-    client_id, client_secret = load_client(args[0]) if args else client_from_secrets()
+    scopes = MCP_SCOPES if mcp else AGENT_SCOPES if agent_out else GMAIL_SCOPES if gmail_only else SCOPES
+    client_id, client_secret = (load_client(args[0]) if args
+                                else client_from_secrets("GOOGLE_AGENT" if mcp else "GOOGLE"))
 
     state = secrets.token_urlsafe(16)
     verifier = secrets.token_urlsafe(64)
@@ -191,6 +225,14 @@ def main():
         print("WARNUNG: nicht freigegeben:", ", ".join(missing), "(Haekchen bei der Zustimmung gesetzt?)")
 
     access = tokens["access_token"]
+    if mcp:
+        print("Kalender-MCP-Server:", mcp_check(access))
+        write_secrets({
+            "GOOGLE_AGENT_CLIENT_ID": client_id,
+            "GOOGLE_AGENT_CLIENT_SECRET": client_secret,
+            "GOOGLE_AGENT_REFRESH_TOKEN": refresh,
+        })
+        return
     gmail = get_json("https://gmail.googleapis.com/gmail/v1/users/me/profile", access)
     print("Gmail:", gmail.get("_error") or f"ok ({gmail.get('messagesTotal', 0)} Mails)")
     if agent_out:

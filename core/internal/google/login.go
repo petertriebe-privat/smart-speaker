@@ -71,7 +71,7 @@ func (a *Account) loadPendingLocked() {
 	}
 	l.loaded = true
 	var p pending
-	if store.LoadJSON(pendingFile, &p) {
+	if store.LoadJSON(a.pendingName(), &p) {
 		l.state, l.verifier, l.since = p.State, p.Verifier, time.Unix(p.Since, 0)
 	}
 }
@@ -90,19 +90,22 @@ func (a *Account) loginURLLocked() string {
 	linkAge := time.Duration(prompts.Int("GOOGLE_LOGIN_LINK_S", 604800)) * time.Second
 	if l.state == "" || (synced() && now.Sub(l.since) > linkAge) {
 		l.state, l.verifier, l.since = randomText(32), randomText(64), now
-		if err := store.SaveJSON(pendingFile, pending{l.state, l.verifier, now.Unix()}); err != nil {
+		if err := store.SaveJSON(a.pendingName(), pending{l.state, l.verifier, now.Unix()}); err != nil {
 			log.Printf("[Google] login state not saved: %v", err)
 		}
 	}
 	return "https://accounts.google.com/o/oauth2/v2/auth?client_id=" + enc(a.creds.WebClientID) +
 		"&redirect_uri=" + enc(a.redirectURI()) + "&response_type=code&access_type=offline&prompt=consent" +
-		"&scope=" + enc(strings.Join(Scopes, " ")) + "&state=" + l.state + "&code_challenge=" + codeChallenge(l.verifier) +
+		"&scope=" + enc(strings.Join(a.scopeList(), " ")) + "&state=" + l.state + "&code_challenge=" + codeChallenge(l.verifier) +
 		"&code_challenge_method=S256"
 }
 
 // SendLink sends the admin the link to log in again. Returns "sent" or an error text.
 func (a *Account) SendLink(expired bool) string {
 	if !a.renewable() {
+		if a.agentic {
+			return "Error: renewing the agent login needs GOOGLE_AGENT_WEB_CLIENT_ID/SECRET and the WhatsApp relay."
+		}
 		return "Error: renewing the login needs GOOGLE_WEB_CLIENT_ID/SECRET and the WhatsApp relay."
 	}
 	a.login.mu.Lock()
@@ -111,6 +114,13 @@ func (a *Account) SendLink(expired bool) string {
 	intro := "Hier können Sie meine Google-Anmeldung erneuern. "
 	if expired {
 		intro = "Meine Google-Anmeldung ist abgelaufen, ich komme nicht an Kalender, Kontakte und Drive. "
+	}
+	if a.agentic { // the second login: Google's MCP servers for Gmail, Kalender, Aufgaben, Tabellen
+		intro = "Hier können Sie meine Google-Anmeldung als Assistent erneuern (Kalender, Aufgaben, Tabellen, Gmail). "
+		if expired {
+			intro = "Meine Google-Anmeldung als Assistent ist abgelaufen, ich komme nicht an Kalender, Aufgaben, Tabellen " +
+				"und Gmail. "
+		}
 	}
 	ask := "Bitte melden Sie sich an und setzen Sie alle Häkchen:"
 	href := strings.ReplaceAll(link, "&", "&amp;")
@@ -149,7 +159,7 @@ func (a *Account) exchangeCode(code string) {
 	}
 	var missing []string
 	granted := " " + parsed.Scope + " "
-	for _, scope := range Scopes {
+	for _, scope := range a.scopeList() {
 		if !strings.Contains(granted, " "+scope+" ") { // exactly: …/drive is a prefix of …/drive.file
 			missing = append(missing, scope[strings.LastIndexByte(scope, '/')+1:])
 		}
@@ -162,14 +172,22 @@ func (a *Account) exchangeCode(code string) {
 	if err := a.SetRefreshToken(parsed.Refresh, true); err != nil {
 		log.Printf("[Google] renewed login not saved: %v", err)
 	}
-	store.Remove(pendingFile)
+	store.Remove(a.pendingName())
 	a.login.mu.Lock()
 	a.login.state, a.login.verifier, a.login.loaded = "", "", true
 	a.login.linkSent = time.Time{}
 	a.login.mu.Unlock()
-	log.Print("[Google] login renewed by link")
+	if a.agentic {
+		log.Print("[Google] agent login renewed by link")
+	} else {
+		log.Print("[Google] login renewed by link")
+	}
 	if a.Hooks.LoggedIn != nil {
 		go a.Hooks.LoggedIn()
+	}
+	if a.agentic {
+		a.tellAdmin("Danke, meine Google-Anmeldung als Assistent ist erneuert. Kalender, Aufgaben, Tabellen und Gmail gehen wieder.")
+		return
 	}
 	a.tellAdmin("Danke, meine Google-Anmeldung ist erneuert. Kalender, Kontakte und Drive gehen wieder.")
 }
@@ -193,22 +211,35 @@ func (a *Account) postForm(ctx context.Context, form url.Values) (int, []byte, e
 // LoginCallback: the relay's answer to a login link (google_login, sent by itself when the login
 // expired): queues the code for Run if state is the pending link's. From any goroutine, does not
 // block.
+// The agent login's links come back the same way; their state tells them apart.
 func (a *Account) LoginCallback(code, state string) {
-	if code == "" || len(code) > 512 || !a.renewable() {
+	if code == "" || len(code) > 512 {
 		return
 	}
+	if a.agent != nil && a.agent.takeCode(code, state) {
+		log.Print("[Google] agent login code received")
+		return
+	}
+	if a.takeCode(code, state) {
+		log.Print("[Google] login code received")
+	} else {
+		log.Print("[Google] login answer with an unknown state ignored")
+	}
+}
+
+// takeCode queues code if state is this login's pending link.
+func (a *Account) takeCode(code, state string) bool {
+	if !a.renewable() {
+		return false
+	}
 	a.login.mu.Lock()
+	defer a.login.mu.Unlock()
 	a.loadPendingLocked()
 	ours := a.login.state != "" && state == a.login.state
 	if ours {
 		a.login.code = code
 	}
-	a.login.mu.Unlock()
-	if ours {
-		log.Print("[Google] login code received")
-	} else {
-		log.Print("[Google] login answer with an unknown state ignored")
-	}
+	return ours
 }
 
 // loginWork: exchanges a received code, or sends the link when the login expired (again after
@@ -230,13 +261,19 @@ func (a *Account) loginWork() {
 		return
 	}
 	a.login.linkSent = time.Now()
-	result := a.SendLink(true)
+	expired := !a.agentic || a.hasLogin() // the agent login's first link is no renewal
+	result := a.SendLink(expired)
+	if a.agentic {
+		log.Printf("[Google] agent login needed, link to the admin: %s", result)
+		return
+	}
 	log.Printf("[Google] login expired, link to the admin: %s", result)
 }
 
-// addLoginTool registers google_login when the login can be renewed by a link.
+// addLoginTool registers google_login when a login can be renewed by a link.
 func (a *Account) addLoginTool(r *tools.Registry) {
-	if !a.renewable() {
+	agent := a.agent != nil && a.agent.renewable()
+	if !a.renewable() && !agent {
 		return
 	}
 	r.Add(tools.Tool{
@@ -246,10 +283,22 @@ func (a *Account) addLoginTool(r *tools.Registry) {
 		Parameters: `{"type": "object", "additionalProperties": false, "properties": {}}`,
 		Private:    true, Channels: tools.Everywhere,
 		Run: func(map[string]any, tools.Context) string {
-			result := a.SendLink(a.loginNeeded())
-			if result == "sent" {
-				return "Link sent to the admin."
+			// Both logins when there are two (the REST client and the agentic one, workspace.go).
+			var results []string
+			if a.renewable() {
+				results = append(results, a.SendLink(a.loginNeeded()))
 			}
-			return result
+			if agent {
+				results = append(results, a.agent.SendLink(a.agent.loginNeeded() && a.agent.hasLogin()))
+			}
+			for _, result := range results {
+				if result != "sent" {
+					return result
+				}
+			}
+			if len(results) > 1 {
+				return "Two links sent to the admin (the assistant's Google login and its agent login for Google's MCP servers)."
+			}
+			return "Link sent to the admin."
 		}})
 }
