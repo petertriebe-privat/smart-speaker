@@ -222,7 +222,9 @@ class TRSource:
 
     def _save_state(self):
         tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.state), encoding="utf-8")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(self.state, f)
         os.replace(tmp, self.state_file)
 
     def status(self):

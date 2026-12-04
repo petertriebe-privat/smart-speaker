@@ -4,13 +4,14 @@
 #   sudo sh services/portfolio/install.sh
 # Creates the user portfolio, /opt/portfolio with the code (copies: a later checkout does not
 # change them), a venv with the pinned requirements, the headless Chromium for the login's WAF
-# token, the state dir (0700) and /etc/portfolio for the credentials file (cli.py credentials).
+# token, the state dir (0700), /etc/portfolio for the credentials file (cli.py credentials) and
+# the push to the server (portfolio-push.timer, enabled once /etc/portfolio/push.json exists).
 set -eu
 SRC=$(cd "$(dirname "$0")" && pwd)
 HOME_DIR=/opt/portfolio
 id portfolio >/dev/null 2>&1 || useradd --system --create-home --home-dir "$HOME_DIR" --shell /usr/sbin/nologin portfolio
 mkdir -p "$HOME_DIR/state" /etc/portfolio
-for f in tr_source.py cli.py requirements.txt; do
+for f in tr_source.py snapshot.py cli.py requirements.txt; do
     install -m 644 "$SRC/$f" "$HOME_DIR/$f"
 done
 command -v git >/dev/null || apt-get install -y -qq git >/dev/null
@@ -33,5 +34,14 @@ sudo -u portfolio HOME="$HOME_DIR" "$HOME_DIR/venv/bin/playwright" install --onl
 chmod 700 "$HOME_DIR/state"
 chown portfolio:portfolio /etc/portfolio
 chmod 700 /etc/portfolio
+for unit in portfolio-push.service portfolio-push.timer; do
+    install -m 644 "$SRC/systemd/$unit" "/etc/systemd/system/$unit"
+done
+systemctl daemon-reload
+if [ -f /etc/portfolio/push.json ]; then
+    systemctl enable --now portfolio-push.timer >/dev/null
+else
+    echo "the push stays off until /etc/portfolio/push.json exists (README.md)"
+fi
 [ -f /etc/portfolio/tr.json ] ||
     echo "then: sudo -u portfolio $HOME_DIR/venv/bin/python $HOME_DIR/cli.py credentials, then … login (README.md)"

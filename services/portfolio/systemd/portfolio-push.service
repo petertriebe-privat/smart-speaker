@@ -1,0 +1,18 @@
+[Unit]
+Description=Depot watch: fetch the Trade Republic holdings and push them to the server (#53)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=portfolio
+Group=portfolio
+Environment=HOME=/opt/portfolio
+WorkingDirectory=/opt/portfolio
+ExecStart=/opt/portfolio/venv/bin/python /opt/portfolio/cli.py push
+TimeoutStartSec=300
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/portfolio/state /opt/portfolio/.cache
+ProtectHome=yes
+PrivateTmp=yes

@@ -1,0 +1,13 @@
+[Unit]
+Description=Depot watch: push the holdings four times on trading days
+
+[Timer]
+OnCalendar=Mon..Fri 08:05
+OnCalendar=Mon..Fri 12:05
+OnCalendar=Mon..Fri 17:50
+OnCalendar=Mon..Fri 22:35
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

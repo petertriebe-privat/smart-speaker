@@ -189,6 +189,10 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
 - Maps: places with opening hours and phone numbers, travel times by car, transit and bike;
   weather, warnings, pollen, air quality; monthly request limits.
 - Web search; Gemini for video summaries.
+- Depot watch (Trade Republic, read only): the holdings, valued with public quotes every 15
+  minutes, change today, gain, cash and allocation (`portfolio_overview`, `portfolio_positions`,
+  `portfolio_history`, for the admin only); the Raspberry Pi fetches them from Trade Republic,
+  the server values them and never holds the session ([services/portfolio](services/portfolio/)).
 
 ### Music and TV
 - Spotify on any Spotify Connect speaker, each Echo one itself *(Echo)*: music, podcasts,

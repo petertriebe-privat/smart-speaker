@@ -4,8 +4,11 @@
   python cli.py login         Trade Republic sends a code to the app; type it here
   python cli.py status        ready / needs_login / backoff, without sending a code
   python cli.py fetch [--show]  fetch the holdings once; counts only unless --show
+  python cli.py push          fetch and send the snapshot to the server (or only the login status
+                              when there is no session); run by portfolio-push.timer
 
-STATE_DIR (default /opt/portfolio/state) and TR_CREDENTIALS (default /etc/portfolio/tr.json).
+STATE_DIR (default /opt/portfolio/state), TR_CREDENTIALS (default /etc/portfolio/tr.json) and
+PUSH_CONFIG (default /etc/portfolio/push.json: {"url": "https://…/portfolio/snapshot", "token": "…"}).
 On the Pi as the service user: sudo -u portfolio /opt/portfolio/venv/bin/python /opt/portfolio/cli.py …
 """
 
@@ -14,13 +17,17 @@ import getpass
 import json
 import os
 import sys
+import time
+import urllib.request
 from decimal import Decimal
 from pathlib import Path
 
+import snapshot
 import tr_source
 
 STATE_DIR = Path(os.environ.get("STATE_DIR", "/opt/portfolio/state"))
 CREDENTIALS = Path(os.environ.get("TR_CREDENTIALS", "/etc/portfolio/tr.json"))
+PUSH_CONFIG = Path(os.environ.get("PUSH_CONFIG", "/etc/portfolio/push.json"))
 
 
 def source():
@@ -70,6 +77,34 @@ def fetch(show):
     print(f"depot {total:.2f}, cash " + ", ".join(f"{c['amount']} {c['currency']}" for c in holdings["cash"]))
 
 
+def send(body):
+    cfg = json.loads(PUSH_CONFIG.read_text(encoding="utf-8"))
+    req = urllib.request.Request(cfg["url"], data=json.dumps(body).encode(), method="POST", headers={
+        "Authorization": f"Bearer {cfg['token']}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def push():
+    """Fetch and send; without a session send only the status, so the server can say so."""
+    at = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    src = source()
+    try:
+        status = src.connect()
+    except tr_source.BackoffError as e:
+        print(send({"tr_status": "backoff", "at": at, "detail": str(e)}))
+        return
+    if status != tr_source.READY:
+        print(send({"tr_status": "needs_login", "at": at}))
+        return
+    try:
+        snap = snapshot.make(asyncio.run(src.fetch_holdings()))
+    except (tr_source.LoginError, TimeoutError) as e:
+        print(send({"tr_status": "error", "at": at, "detail": f"{type(e).__name__}: {e}"}))
+        raise
+    print(send({"tr_status": "ready", "at": at, "snapshot": snap}))
+
+
 def main(args):
     cmd = args[0] if args else ""
     try:
@@ -81,6 +116,8 @@ def main(args):
             status()
         elif cmd == "fetch":
             fetch("--show" in args)
+        elif cmd == "push":
+            push()
         else:
             sys.exit(__doc__)
     except (tr_source.LoginError, tr_source.BackoffError, PermissionError, TimeoutError) as e:
