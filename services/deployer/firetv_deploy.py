@@ -177,7 +177,9 @@ class FireTV:
             lines.append(f"Nicht erreichbar, holt sie nach, sobald er wieder da ist: {', '.join(offline)}.")
         if self.cfg.run_url:
             lines.append(self.cfg.run_url)
-        if done and not failed:
+        # also when no stick answered: else the catch-up, which installs only good releases, would
+        # never bring it to them (v1.0.0, 2026-12-04: every stick refused the Pi's ADB key)
+        if not failed:
             self.state["good"][m["channel"]] = version
             self.save()
         self.telegram("\n".join(lines))

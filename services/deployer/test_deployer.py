@@ -130,15 +130,22 @@ class DeployerTest(unittest.TestCase):
         self.assertEqual(self.deployer().state["devices"]["echo-new"], "v1.0.0")
 
     def test_a_dev_echo_follows_the_newest(self):
-        self.echos.add("dot-dev", "dev", offline=True)
-        d = self.deployer()
-        d.run("v1.2.0-dev.1")  # nobody reachable: not marked good
         self.echos.add("echo-a")
+        d = self.deployer()
         d.run("v1.0.0")
         self.assertEqual(deployer.target(d.state, "dev"), "v1.0.0")
         d.state["good"]["dev"] = "v1.2.0-dev.1"
         self.assertEqual(deployer.target(d.state, "dev"), "v1.2.0-dev.1")
         self.assertEqual(deployer.target(d.state, "rel"), "v1.0.0")
+
+    def test_a_release_no_echo_answered_is_caught_up(self):
+        self.echos.add("echo-a", running="v0.9.0", offline=True)
+        self.assertTrue(self.deployer().run("v1.0.0"))
+        self.assertIn("kein Echo erreichbar", self.sent[-1])
+        self.assertEqual(self.deployer().state["good"], {"rel": "v1.0.0"})
+        self.echos.echos["echo-a"]["offline"] = False
+        self.assertTrue(self.deployer().catch_up())
+        self.assertIn("echo-a: v1.0.0 nachgeholt (lief v0.9.0).", self.sent[-1])
 
     def test_the_old_state_is_read(self):
         self.cfg.state_file.write_text('{"deployed": "' + "a" * 40 + '"}')
