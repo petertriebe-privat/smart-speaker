@@ -191,7 +191,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: pip install ruff==0.17.3 "mcp>=1.12,<2" "httpx>=0.27" "uvicorn>=0.30"
+      - run: pip install ruff==0.17.3 "mcp>=1.12,<2" "httpx>=0.27" "uvicorn>=0.30" -r services/portfolio/requirements.txt
       - name: ruff
         run: ruff check --output-format github .
       - name: tests

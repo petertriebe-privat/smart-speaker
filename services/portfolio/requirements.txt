@@ -1,0 +1,7 @@
+# pytr pinned to a commit (the release 0.4.10 predates the login fix of pytr#413). Update only after
+# reading the diff: this code holds the Trade Republic session. test_tr_source.py fails on any new
+# pytr api method until it is classified as read or blocked.
+pytr @ git+https://github.com/pytr-org/pytr.git@a2b7b99c9d39b4d8a72a13e880be4dc8deab6b59
+# The WAF token comes from a headless Chromium (`playwright install chromium` in the image);
+# pytr's own solver (awswaf) was blocked on 2026-12-04.
+playwright==1.65.3
