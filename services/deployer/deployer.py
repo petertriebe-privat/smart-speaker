@@ -252,12 +252,14 @@ class Deployer:
                 self.save()
                 self.telegram("\n".join(line for line in lines if line))
                 return False
+        # good also when no Echo answered: the catch-up installs only good releases (with its check
+        # and rollback), so this is what lets them get it later
+        self.state["good"][m["channel"]] = version
+        self.save()
         if hosts and not done:
             self.telegram(f"Deploy von {version}: kein Echo erreichbar ({', '.join(skipped)}); "
                           "sie holen sie nach, sobald sie wieder da sind.")
             return True
-        self.state["good"][m["channel"]] = version
-        self.save()
         lines = [f"Neue Version {version} aktiv auf {', '.join(done)}." if done
                  else f"Neue Version {version}: kein Echo im Kanal {m['channel']}."]
         if skipped:

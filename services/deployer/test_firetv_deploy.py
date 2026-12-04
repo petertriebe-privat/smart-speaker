@@ -129,6 +129,16 @@ class FireTVTest(unittest.TestCase):
         self.assertIn("Fire TV tv-b: v1.0.0 nachgeholt (lief baseline).", self.sent[-1])
         self.assertEqual(self.installed("10.0.0.2"), "v1.0.0")
 
+    def test_a_release_no_stick_answered_is_caught_up(self):
+        # v1.0.0, 2026-12-04: every stick refused the Pi's ADB key, so none was reachable
+        self.stick("tv-a", "10.0.0.1", channel="dev", offline=True)
+        self.assertTrue(self.firetv().run("v1.0.0"))
+        self.assertEqual(self.firetv().state["good"], {"rel": "v1.0.0"})
+        self.adb.sticks["10.0.0.1:5555"]["offline"] = False
+        self.assertTrue(self.firetv().catch_up())
+        self.assertIn("Fire TV tv-a: v1.0.0 nachgeholt (lief baseline).", self.sent[-1])
+        self.assertEqual(self.installed("10.0.0.1"), "v1.0.0")
+
     def test_catch_up_records_a_stick_that_runs_it(self):
         self.stick("tv-a", "10.0.0.1")
         self.firetv().run("v1.0.0")

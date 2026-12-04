@@ -111,6 +111,14 @@ not the transport, is the trust. The devices fetch from here once they update th
   catch-up reads the installed `versionName`. Before the releases the app the sticks ran was
   pulled from a stick as `builds/firetv/baseline.apk` (`firetv-state.json`: `{"deployed":
   "baseline"}`): the first release can roll back to it.
+- A release that failed nowhere counts as good even when no device answered (all switched off,
+  or every stick refusing the ADB key): the catch-up installs only good releases, so it brings
+  it to them once they answer. Until 2026-12-04 such a release stayed unmarked and never
+  arrived (v1.0.0 on the sticks).
+- A stick forgets the ADB key after a while without use (Android's authorization timeout): then
+  `adb connect` does not report "connected", the stick counts as not reachable, and the TV asks
+  to allow the computer at the next connection ("always allow from this computer"). Android's
+  developer option "Disable adb authorization timeout" keeps it.
 - Secrets, librespot and Tailscale are never part of a release: those stay with
   `deploy.sh --secrets` etc. from the PC. The first release on an Echo has no earlier release to
   roll back to (the builds by commit from before are not in the store).
