@@ -1,11 +1,14 @@
 [Unit]
-Description=Depot watch: push the holdings four times on trading days
+Description=Depot watch: push the holdings four times on weekdays, twice on weekends
 
 [Timer]
 OnCalendar=Mon..Fri 08:05
 OnCalendar=Mon..Fri 12:05
 OnCalendar=Mon..Fri 17:50
 OnCalendar=Mon..Fri 22:35
+# Weekends too: crypto trades, and a session used every day is less likely to expire.
+OnCalendar=Sat,Sun 12:05
+OnCalendar=Sat,Sun 20:05
 RandomizedDelaySec=300
 Persistent=true
 

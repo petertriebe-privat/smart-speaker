@@ -11,7 +11,7 @@ pinned in `requirements.txt`. Using it may be against Trade Republic's terms.
 
 | Where | Files | Does |
 |---|---|---|
-| Raspberry Pi (home) | `tr_source.py`, `snapshot.py`, `cli.py`, `install.sh`, `systemd/` | the Trade Republic session; fetches the holdings four times on trading days and pushes a snapshot (no cookies, no account numbers) to the server |
+| Raspberry Pi (home) | `tr_source.py`, `snapshot.py`, `cli.py`, `install.sh`, `systemd/` | the Trade Republic session; fetches the holdings four times on weekdays and twice on weekends and pushes a snapshot (no cookies, no account numbers) to the server |
 | Server (VPS) | `server.py`, `quotes.py`, `valuation.py`, `snapshot.py`, `Dockerfile` | checks and keeps the snapshots, quotes from Lang & Schwarz and CoinGecko every 15 min, the valuation, MCP tools `portfolio_overview`, `portfolio_positions`, `portfolio_history` |
 
 The server never holds the session: nothing there, the OpenHands agents included, can trade.
