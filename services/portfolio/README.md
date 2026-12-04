@@ -7,17 +7,34 @@ state: issue #53; strategies and orders after confirmation: #54.
 Trade Republic has no official API. Access goes through [pytr](https://github.com/pytr-org/pytr),
 pinned in `requirements.txt`. Using it may be against Trade Republic's terms.
 
+## Parts
+
+| Where | Files | Does |
+|---|---|---|
+| Raspberry Pi (home) | `tr_source.py`, `snapshot.py`, `cli.py`, `install.sh`, `systemd/` | the Trade Republic session; fetches the holdings four times on trading days and pushes a snapshot (no cookies, no account numbers) to the server |
+| Server (VPS) | `server.py`, `quotes.py`, `valuation.py`, `snapshot.py`, `Dockerfile` | checks and keeps the snapshots, quotes from Lang & Schwarz and CoinGecko every 15 min, the valuation, MCP tools `portfolio_overview`, `portfolio_positions`, `portfolio_history` |
+
+The server never holds the session: nothing there, the OpenHands agents included, can trade.
+
 ## State
 
 | Step | |
 |---|---|
 | 1. Read-only access and login (`tr_source.py`) | done |
-| 2. Snapshot and valuation | open |
-| 3. Public quotes | open |
-| 4. MCP server, container | open |
-| 5. Rules and alerts as Home Assistant events | open |
+| 2. Snapshot and valuation (`snapshot.py`, `valuation.py`) | done |
+| 3. Public quotes (`quotes.py`) | done |
+| 4. Push from the Pi, server with reading tools | done |
+| 5. Rules and alerts as events | open |
 | 6. Drive copy | open |
 | 7. Core: suggestion event, mail trigger | open |
+
+## Quotes
+
+Lang & Schwarz (the exchange Trade Republic trades on: same prices, EUR, previous close) for
+stocks, ETFs, funds and bonds; CoinGecko for crypto. Unofficial website endpoints; Yahoo Finance
+answered 429 too often. Each ISIN's source is found once (`mapping.json`) and compared with Trade
+Republic's own price whenever a fresh snapshot arrives: more than 5 % off and the source is not
+used, the position keeps Trade Republic's last price and `portfolio_overview` says so.
 
 ## Read only
 
@@ -58,11 +75,48 @@ sudo -u portfolio /opt/portfolio/venv/bin/python /opt/portfolio/cli.py fetch
 `status` shows whether the session can still be resumed, without sending a code. Over SSH, add
 `-t` (`ssh -t <pi> sudo -u portfolio …`) so the prompts work.
 
+## On the server
+
+```
+# /opt/portfolio on the server: Dockerfile and the four .py files in src/, then
+docker compose up -d --build
+```
+
+```yaml
+services:
+  portfolio:
+    build: ./src
+    image: portfolio:local
+    container_name: portfolio
+    restart: unless-stopped
+    network_mode: host          # 127.0.0.1:8130, reached through nginx
+    env_file: portfolio.env     # PORTFOLIO_PUSH_TOKEN, PORTFOLIO_READ_TOKEN
+    volumes: [./data:/data]
+    mem_limit: 192m
+```
+
+nginx, next to the other MCP servers (the MCP SDK checks the host against DNS rebinding):
+
+```
+location ~ ^/portfolio/(mcp|snapshot)$ {
+    proxy_pass http://127.0.0.1:8130;
+    proxy_set_header Host 127.0.0.1:8130;
+    proxy_http_version 1.1;
+    proxy_buffering off;
+    client_max_body_size 1m;
+}
+```
+
+On the Pi, `/etc/portfolio/push.json` (owner `portfolio`, 0600): `{"url":
+"https://<server>/portfolio/snapshot", "token": "<PORTFOLIO_PUSH_TOKEN>"}`, then `install.sh` again
+enables the timer. The assistant: `connect_mcp_server` with name `depot`, the URL
+`https://<server>/portfolio/mcp` and `PORTFOLIO_READ_TOKEN`, private (the admin only).
+
 ## Tests
 
 ```
 pip install -r requirements.txt
-python -m unittest -v test_tr_source
+python -m unittest -v test_tr_source test_portfolio
 ```
 
-Offline: fake HTTP and websocket, no account.
+Offline: fake HTTP, websocket and quote sources, no account.
