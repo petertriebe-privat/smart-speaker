@@ -5,7 +5,8 @@
 # Creates the user portfolio, /opt/portfolio with the code (copies: a later checkout does not
 # change them), a venv with the pinned requirements, the headless Chromium for the login's WAF
 # token, the state dir (0700), /etc/portfolio for the credentials file (cli.py credentials) and
-# the push to the server (portfolio-push.timer, enabled once /etc/portfolio/push.json exists).
+# the push to the server (portfolio-push.timer) and the login watch (portfolio-watch.service), both
+# enabled once /etc/portfolio/push.json exists.
 set -eu
 SRC=$(cd "$(dirname "$0")" && pwd)
 HOME_DIR=/opt/portfolio
@@ -34,12 +35,14 @@ sudo -u portfolio HOME="$HOME_DIR" "$HOME_DIR/venv/bin/playwright" install --onl
 chmod 700 "$HOME_DIR/state"
 chown portfolio:portfolio /etc/portfolio
 chmod 700 /etc/portfolio
-for unit in portfolio-push.service portfolio-push.timer; do
+for unit in portfolio-push.service portfolio-push.timer portfolio-watch.service; do
     install -m 644 "$SRC/systemd/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
 if [ -f /etc/portfolio/push.json ]; then
     systemctl enable --now portfolio-push.timer >/dev/null
+    systemctl enable portfolio-watch.service >/dev/null
+    systemctl restart portfolio-watch.service
 else
     echo "the push stays off until /etc/portfolio/push.json exists (README.md)"
 fi

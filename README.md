@@ -193,6 +193,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   minutes, change today, gain, cash and allocation (`portfolio_overview`, `portfolio_positions`,
   `portfolio_history`, for the admin only); the Raspberry Pi fetches them from Trade Republic,
   the server values them and never holds the session ([services/portfolio](services/portfolio/)).
+  A lost Trade Republic session is reported by Telegram, and the login runs through the assistant:
+  it asks for the code from the app (`portfolio_login_start`, `portfolio_login_code`).
 
 ### Music and TV
 - Spotify on any Spotify Connect speaker, each Echo one itself *(Echo)*: music, podcasts,

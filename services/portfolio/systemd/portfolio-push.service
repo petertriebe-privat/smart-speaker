@@ -10,7 +10,7 @@ Group=portfolio
 Environment=HOME=/opt/portfolio
 WorkingDirectory=/opt/portfolio
 ExecStart=/opt/portfolio/venv/bin/python /opt/portfolio/cli.py push
-TimeoutStartSec=300
+TimeoutStartSec=900
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/opt/portfolio/state /opt/portfolio/.cache

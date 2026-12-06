@@ -3,8 +3,18 @@ and offers reading MCP tools. It never sees the Trade Republic session.
 
   POST /portfolio/snapshot   the Pi's push (bearer PORTFOLIO_PUSH_TOKEN): {"tr_status", "at",
                              "snapshot"?}; the snapshot is validated (snapshot.validate)
+  GET /portfolio/login       the Pi asks for a login request (bearer PORTFOLIO_PUSH_TOKEN):
+                             {"request": null | "start" | "code", "code"?}; each is handed out once
   /portfolio/mcp             MCP, Streamable HTTP (bearer PORTFOLIO_READ_TOKEN): portfolio_overview,
-                             portfolio_positions, portfolio_history
+                             portfolio_positions, portfolio_history, portfolio_login_start,
+                             portfolio_login_code
+
+Login through the assistant: the Pi holds the session and cannot be reached from here, so it asks
+GET /portfolio/login every few seconds. portfolio_login_start leaves a request there; the Pi starts
+the login (Trade Republic sends a code to the user's app) and pushes needs_code; the assistant asks
+the user for the code, portfolio_login_code leaves it for the Pi (in memory only, for
+CODE_TTL), the Pi completes the login and pushes a fresh snapshot. When the Pi reports a lost
+session, a hint goes to the assistant through Home Assistant (notify.py).
 
 Quotes: every 15 minutes while Lang & Schwarz trades (Mon-Fri 07:30-23:00 Berlin), crypto only
 otherwise, with a full refresh every 3 hours. Environment: STATE_DIR (/data), HOST, PORT
@@ -29,6 +39,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
+import notify
 import quotes as quotes_mod
 import snapshot as snap_mod
 import valuation
@@ -44,6 +55,12 @@ INTERVAL = 15 * 60
 FULL_EVERY = timedelta(hours=3)
 MAX_BODY = 512 * 1024
 TR_STATUSES = {"ready", "needs_login", "needs_code", "backoff", "error"}
+REQUEST_TTL = timedelta(minutes=2)  # a login request the Pi has not picked up by then is dropped
+CODE_TTL = timedelta(minutes=5)
+WAIT_FOR_PI = 25  # seconds a login tool waits for the Pi's answer
+LOGIN_HINT = ("The Trade Republic session has expired, so the depot shows the holdings of the last fetch. "
+              "Ask the admin whether to log in again. If yes: call depot_portfolio_login_start, ask for the "
+              "four-digit code that Trade Republic then sends to the app, pass it to depot_portfolio_login_code.")
 
 
 def now():
@@ -58,7 +75,7 @@ def market_open(t):
 class State:
     """The server's state: snapshots, quotes, the Pi's last word, the daily values."""
 
-    def __init__(self, directory, get_json=quotes_mod.httpx_get_json, clock=now):
+    def __init__(self, directory, get_json=quotes_mod.httpx_get_json, clock=now, hints=None):
         self.dir = Path(directory)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.store = snap_mod.Store(self.dir / "snapshots")
@@ -68,6 +85,9 @@ class State:
         self.daily_file = self.dir / "daily.json"
         self.last_full = None
         self.lock = asyncio.Lock()
+        self.notifier = notify.Notifier(self.dir / "hints_sent.json", hints, clock)
+        self.login = None  # {"request": "start" | "code", "code"?, "until"}: memory only
+        self.pi_polled_at = None
 
     def pi(self):
         try:
@@ -83,10 +103,15 @@ class State:
         saved = None
         if body.get("snapshot") is not None:
             saved = self.store.save(body["snapshot"])
+        before = self.pi().get("tr_status")
         pi = {"tr_status": status, "at": self.clock().isoformat(timespec="seconds")}
         if isinstance(body.get("detail"), str):
             pi["detail"] = body["detail"][:200]
         snap_mod._write(self.pi_file, pi)
+        if status == "ready":
+            self.notifier.forget("tr_login")
+        elif status == "needs_login" and before != "needs_login" and not self.login:
+            await self.notifier.send("tr_login", "login", LOGIN_HINT, urgent=True)
         if saved:
             async with self.lock:
                 await self.quotes.map(saved)
@@ -95,6 +120,46 @@ class State:
                 self.last_full = self.clock()
                 self._record_day(saved)
         return {"ok": True, "positions": len(saved["positions"]) if saved else None}
+
+    # --- login through the assistant ---
+
+    def request_login(self):
+        """portfolio_login_start: leave a request for the Pi. Returns a message for the assistant,
+        or None when the request was left."""
+        status = self.pi().get("tr_status")
+        if status == "ready":
+            return "Trade Republic is logged in already; nothing to do."
+        if status == "backoff":
+            return f"Trade Republic asked to wait (HTTP 429): {self.pi().get('detail', '')}. Try later."
+        self.login = {"request": "start", "until": self.clock() + REQUEST_TTL}
+        return None
+
+    def give_code(self, code):
+        """portfolio_login_code: leave the code for the Pi. Returns an error message or None."""
+        code = str(code).strip().replace(" ", "")
+        if len(code) != 4 or not code.isdigit():
+            return "The code from the Trade Republic app has four digits."
+        if self.pi().get("tr_status") != "needs_code":
+            return "No login is waiting for a code: call depot_portfolio_login_start first."
+        self.login = {"request": "code", "code": code, "until": self.clock() + CODE_TTL}
+        return None
+
+    def take_request(self):
+        """GET /portfolio/login: hand out the pending request once."""
+        self.pi_polled_at = self.clock()
+        req, self.login = self.login, None
+        if not req or self.clock() > req["until"]:
+            return {"request": None}
+        return {k: v for k, v in req.items() if k != "until"}
+
+    async def wait_for_pi(self, statuses, since, timeout=None, step=0.5):
+        """The Pi's status once it reports one of statuses after since, or None after timeout."""
+        for _ in range(max(1, int((timeout or WAIT_FOR_PI) / step))):
+            pi = self.pi()
+            if pi.get("tr_status") in statuses and pi.get("at", "") >= since:
+                return pi
+            await asyncio.sleep(step)
+        return None
 
     async def tick(self):
         """One round of the quote loop."""
@@ -130,7 +195,7 @@ class State:
         snap_mod._write(self.daily_file, days)
 
 
-state = State(STATE_DIR)
+state = State(STATE_DIR, hints=notify.HomeAssistant.from_env())
 mcp = FastMCP("portfolio", stateless_http=True, json_response=True)
 
 
@@ -138,7 +203,8 @@ def _notes(v, pi, sources):
     notes = []
     if pi.get("tr_status") and pi["tr_status"] != "ready":
         notes.append(f"Trade Republic: {pi['tr_status']} since {pi.get('at')} (the holdings may be outdated; "
-                     "a new login needs a code from the user's app)")
+                     "a new login: depot_portfolio_login_start, then the code from the user's app to "
+                     "depot_portfolio_login_code)")
     if v["snapshot_age_hours"] > 36:
         notes.append(f"holdings are {v['snapshot_age_hours']} h old: trades since then are missing")
     for isin, s in sources.items():
@@ -193,6 +259,43 @@ async def portfolio_history(days: int = 30) -> str:
     return json.dumps(dict(list(data.items())[-days:]), ensure_ascii=False)
 
 
+@mcp.tool()
+async def portfolio_login_start() -> str:
+    """Log in to Trade Republic again when the session has expired (portfolio_overview says so).
+    Only after the admin agreed. Trade Republic then sends a four-digit code to the admin's app:
+    ask for it and pass it to portfolio_login_code. Reads only; the login cannot trade."""
+    since = state.clock().isoformat(timespec="seconds")
+    msg = state.request_login()
+    if msg:
+        return msg
+    pi = await state.wait_for_pi({"needs_code", "ready", "error", "backoff"}, since)
+    if pi is None:
+        return "The request is waiting for the Pi at home; it did not answer within 25 s. Ask again later."
+    if pi["tr_status"] == "needs_code":
+        return "Trade Republic sent a code to the admin's app. Ask for the four digits, then call portfolio_login_code."
+    if pi["tr_status"] == "ready":
+        return "Trade Republic accepted the saved session; logged in, no code needed."
+    return f"The login did not start: {pi['tr_status']} {pi.get('detail', '')}".strip()
+
+
+@mcp.tool()
+async def portfolio_login_code(code: str) -> str:
+    """Complete the Trade Republic login with the four-digit code from the admin's app (after
+    portfolio_login_start)."""
+    since = state.clock().isoformat(timespec="seconds")
+    msg = state.give_code(code)
+    if msg:
+        return msg
+    pi = await state.wait_for_pi({"ready", "needs_code", "needs_login", "error", "backoff"}, since)
+    if pi is None:
+        return "The code is waiting for the Pi at home; it did not answer within 25 s. Check portfolio_overview later."
+    if pi["tr_status"] == "ready":
+        return "Logged in to Trade Republic; the holdings are fresh."
+    if pi["tr_status"] == "needs_code":
+        return f"Trade Republic did not accept the code ({pi.get('detail', '')}); ask the admin to check it."
+    return f"The login failed: {pi['tr_status']} {pi.get('detail', '')}".strip()
+
+
 async def push(request: Request):
     if int(request.headers.get("content-length") or 0) > MAX_BODY:
         return JSONResponse({"error": "too large"}, status_code=413)
@@ -209,7 +312,12 @@ async def push(request: Request):
         return JSONResponse({"error": str(e)}, status_code=422)
 
 
-TOKENS = {"/portfolio/snapshot": lambda: PUSH_TOKEN, "/portfolio/mcp": lambda: READ_TOKEN}
+async def login_request(request: Request):
+    return JSONResponse(state.take_request())
+
+
+TOKENS = {"/portfolio/snapshot": lambda: PUSH_TOKEN, "/portfolio/login": lambda: PUSH_TOKEN,
+          "/portfolio/mcp": lambda: READ_TOKEN}
 
 
 class Bearer(BaseHTTPMiddleware):
@@ -243,6 +351,7 @@ async def lifespan(app):
 
 def build_app():
     a = Starlette(routes=[Route("/portfolio/snapshot", push, methods=["POST"]),
+                          Route("/portfolio/login", login_request, methods=["GET"]),
                           Mount("/portfolio", app=mcp.streamable_http_app())],
                   lifespan=lifespan)
     a.add_middleware(Bearer)

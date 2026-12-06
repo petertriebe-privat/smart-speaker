@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 _tmp = tempfile.TemporaryDirectory()
 os.environ.update(STATE_DIR=_tmp.name, PORTFOLIO_PUSH_TOKEN="push-t", PORTFOLIO_READ_TOKEN="read-t")
 
+import notify  # noqa: E402
 import quotes  # noqa: E402
 import server  # noqa: E402
 import snapshot  # noqa: E402
@@ -263,12 +265,54 @@ class QuotesTest(unittest.TestCase):
         self.assertEqual((q["price"], q["previous_close"]), ("12.5", None))
 
 
+class FakeHints:
+    def __init__(self, sent):
+        self.sent = sent
+
+    async def hint(self, key, kind, text, urgent=False):
+        self.sent.append((key, kind, urgent))
+
+
+class NotifyTest(unittest.TestCase):
+    def test_home_assistant_call(self):
+        calls = []
+
+        async def post(url, token, body):
+            calls.append((url, token, body))
+
+        ha = notify.HomeAssistant("http://ha.local:8123/", "tok", post=post)
+        run(ha.hint("k", "login", "text", urgent=True))
+        self.assertEqual(calls, [("http://ha.local:8123/api/services/script/turn_on", "tok", {
+            "entity_id": "script.depot_hinweis",
+            "variables": {"key": "k", "kind": "login", "text": "text", "urgent": True}})])
+
+    def test_repeat_and_failure(self):
+        sent, now = [], [T0]
+        with tempfile.TemporaryDirectory() as d:
+            n = notify.Notifier(os.path.join(d, "sent.json"), FakeHints(sent), lambda: now[0])
+            self.assertTrue(run(n.send("k", "x", "t")))
+            self.assertFalse(run(n.send("k", "x", "t")))  # within REPEAT_AFTER
+            now[0] += notify.REPEAT_AFTER
+            self.assertTrue(run(n.send("k", "x", "t")))
+            n.forget("k")
+            self.assertTrue(run(n.send("k", "x", "t")))
+            self.assertEqual(len(sent), 3)
+
+            class Down:
+                async def hint(self, *a, **k):
+                    raise OSError("unreachable")
+            broken = notify.Notifier(os.path.join(d, "b.json"), Down(), lambda: now[0])
+            self.assertFalse(run(broken.send("k", "x", "t")))
+            self.assertFalse(run(notify.Notifier(os.path.join(d, "c.json"), None, lambda: now[0]).send("k", "x", "t")))
+
+
 class ServerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.now = T0 + timedelta(minutes=5)
         self.src = FakeSources()
-        server.state = server.State(self.tmp.name, get_json=self.src, clock=lambda: self.now)
+        self.hints = []
+        server.state = server.State(self.tmp.name, get_json=self.src, clock=lambda: self.now, hints=FakeHints(self.hints))
         server.state.quotes.pause = 0
         server.mcp._session_manager = None  # the SDK runs a session manager once per instance
         from starlette.testclient import TestClient
@@ -323,6 +367,69 @@ class ServerTest(unittest.TestCase):
         self.push({"tr_status": "needs_login"})
         _, o = self.call("portfolio_overview")
         self.assertTrue(o["notes"][0].startswith("Trade Republic: needs_login"))
+
+    def text(self, tool, args=None):
+        r = self.client.post("/portfolio/mcp", headers={
+            "Authorization": "Bearer read-t", "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json"},
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args or {}}})
+        return r.json()["result"]["content"][0]["text"]
+
+    def poll(self, token="push-t"):
+        return self.client.get("/portfolio/login", headers={"Authorization": f"Bearer {token}"})
+
+    def pi_later(self, body, delay=0.3):
+        """The Pi answering while a login tool waits."""
+        t = threading.Timer(delay, lambda: asyncio.run(server.state.receive(body)))
+        t.start()
+        return t
+
+    def test_lost_session_hint(self):
+        self.push({"tr_status": "ready", "snapshot": snapshot.make(holdings())})
+        self.push({"tr_status": "needs_login"})
+        self.push({"tr_status": "needs_login"})  # still lost: no second hint
+        self.assertEqual(self.hints, [("tr_login", "login", True)])
+        self.push({"tr_status": "ready"})
+        self.push({"tr_status": "needs_login"})  # lost again after a login: reported again
+        self.assertEqual(len(self.hints), 2)
+
+    def test_login_through_the_assistant(self):
+        old = server.WAIT_FOR_PI
+        server.WAIT_FOR_PI = 2
+        try:
+            self.assertEqual(self.poll(token="read-t").status_code, 401)
+            self.assertEqual(self.poll().json(), {"request": None})
+            self.push({"tr_status": "ready"})
+            self.assertIn("logged in already", self.text("portfolio_login_start"))
+            self.push({"tr_status": "needs_login"})
+            self.assertIn("did not answer", self.text("portfolio_login_start"))
+            self.assertEqual(self.poll().json(), {"request": "start"})
+            self.assertEqual(self.poll().json(), {"request": None})  # handed out once
+
+            self.now += timedelta(seconds=10)
+            self.assertIn("login_start first", self.text("portfolio_login_code", {"code": "1234"}))
+            self.pi_later({"tr_status": "needs_code", "detail": "code sent to the app, valid 120 s"})
+            self.assertIn("sent a code", self.text("portfolio_login_start"))
+            self.assertIn("four digits", self.text("portfolio_login_code", {"code": "12a4"}))
+
+            self.now += timedelta(seconds=10)
+            t = self.pi_later({"tr_status": "needs_code", "detail": "Trade Republic did not accept the code"})
+            self.assertIn("did not accept", self.text("portfolio_login_code", {"code": "1234"}))
+            t.join()
+            self.assertEqual(self.poll().json(), {"request": "code", "code": "1234"})
+
+            self.now += timedelta(seconds=10)
+            self.pi_later({"tr_status": "ready", "snapshot": snapshot.make(holdings())})
+            self.assertIn("Logged in", self.text("portfolio_login_code", {"code": "5678"}))
+            self.assertEqual(self.call("portfolio_overview")[1]["positions"], 3)
+
+            self.now += timedelta(seconds=10)
+            self.push({"tr_status": "needs_code"})
+            self.assertIsNone(server.state.give_code("1111"))  # never picked up
+            self.now += server.CODE_TTL + timedelta(seconds=1)
+            self.assertEqual(self.poll().json(), {"request": None})
+        finally:
+            server.WAIT_FOR_PI = old
 
     def test_market_hours(self):
         berlin = server.BERLIN

@@ -1,0 +1,23 @@
+[Unit]
+Description=Depot watch: logins through the assistant and the session keep-alive (#53)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=portfolio
+Group=portfolio
+Environment=HOME=/opt/portfolio
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=/opt/portfolio
+ExecStart=/opt/portfolio/venv/bin/python /opt/portfolio/cli.py watch
+Restart=always
+RestartSec=30
+MemoryMax=400M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/portfolio/state /opt/portfolio/.cache
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
