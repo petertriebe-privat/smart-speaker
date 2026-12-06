@@ -105,7 +105,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   cancelled trip takes its bookings with it; done or obsolete matters never come up again.
 - Morning briefing in the first conversation of the day; tomorrow's appointments in the evening.
 - Initiative: the assistant looks for ways to help on its own (leaving times with traffic, overlapping
-  appointments, follow-ups on matters waiting for an answer, parcels, open windows), weighs each
+  appointments, follow-ups on matters waiting for an answer, parcels, open windows, and what Home
+  Assistant automations report with `<slug>_suggestion`, e.g. the depot watch), weighs each
   case and tells it at the right moment, or plans it for later; it learns from accepted and
   declined suggestions. "Heute nicht" pauses the hints.
 - The assistant's own to-do list in Google Tasks for matters from mails and conversations.
@@ -118,7 +119,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
 - Home Assistant over MCP: lights, devices, scenes, climate, covers, shopping list; creates and
   deletes HA automations ("jeden Abend um zehn …").
 - HA can make the assistant speak, act or start a conversation (`<slug>_announce`, `<slug>_task`,
-  `<slug>_conversation`, the slug being the lower-case name, "jarvis" by default); presence ("Wer ist zu Hause?", "Wo ist Alex?").
+  `<slug>_conversation`, the slug being the lower-case name, "jarvis" by default), or give it a
+  hint for its initiative (`<slug>_suggestion` *(Echo)*); presence ("Wer ist zu Hause?", "Wo ist Alex?").
 - Each speaker is a Home Assistant device over MQTT discovery: state, volume, a stop and a talk
   button, announcements in its room (`notify.send_message`), events for automations (wake word
   with its score, a silent false start `wake_word_silent`, button, conversation; timer *(Echo)*) and diagnostics (memory, WiFi, version, last error); the
@@ -194,7 +196,9 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   `portfolio_history`, for the admin only); the Raspberry Pi fetches them from Trade Republic,
   the server values them and never holds the session ([services/portfolio](services/portfolio/)).
   A lost Trade Republic session is reported by Telegram, and the login runs through the assistant:
-  it asks for the code from the app (`portfolio_login_start`, `portfolio_login_code`).
+  it asks for the code from the app (`portfolio_login_start`, `portfolio_login_code`). Big moves
+  of a position or the whole depot, a single stock or coin weighing too much and heavy losses go
+  to the assistant's initiative as hints *(Echo)*.
 
 ### Music and TV
 - Spotify on any Spotify Connect speaker, each Echo one itself *(Echo)*: music, podcasts,

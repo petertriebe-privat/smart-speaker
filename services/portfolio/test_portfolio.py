@@ -17,6 +17,7 @@ os.environ.update(STATE_DIR=_tmp.name, PORTFOLIO_PUSH_TOKEN="push-t", PORTFOLIO_
 
 import notify  # noqa: E402
 import quotes  # noqa: E402
+import rules  # noqa: E402
 import server  # noqa: E402
 import snapshot  # noqa: E402
 import valuation  # noqa: E402
@@ -269,7 +270,7 @@ class FakeHints:
     def __init__(self, sent):
         self.sent = sent
 
-    async def hint(self, key, kind, text, urgent=False):
+    async def hint(self, key, kind, text, urgent=False, hours=24):
         self.sent.append((key, kind, urgent))
 
 
@@ -284,7 +285,7 @@ class NotifyTest(unittest.TestCase):
         run(ha.hint("k", "login", "text", urgent=True))
         self.assertEqual(calls, [("http://ha.local:8123/api/services/script/turn_on", "tok", {
             "entity_id": "script.depot_hinweis",
-            "variables": {"key": "k", "kind": "login", "text": "text", "urgent": True}})])
+            "variables": {"key": "k", "kind": "login", "text": "text", "urgent": True, "hours": 24}})])
 
     def test_repeat_and_failure(self):
         sent, now = [], [T0]
@@ -304,6 +305,61 @@ class NotifyTest(unittest.TestCase):
             broken = notify.Notifier(os.path.join(d, "b.json"), Down(), lambda: now[0])
             self.assertFalse(run(broken.send("k", "x", "t")))
             self.assertFalse(run(notify.Notifier(os.path.join(d, "c.json"), None, lambda: now[0]).send("k", "x", "t")))
+
+
+def valued(positions, total_day_pct="0.50", age=1.0):
+    """A valuation shaped like valuation.value, for the rules."""
+    return {"snapshot_age_hours": age, "positions": positions,
+            "total": {"value": "10000.00", "day_change": "50.00", "day_change_pct": total_day_pct}}
+
+
+def pos(isin, type_="stock", weight="10.00", day="0.50", gain="5.00", time_="2026-12-03T14:00:00+00:00"):
+    return {"isin": isin, "name": "N " + isin[:4], "type": type_, "value": "1000.00", "weight_pct": weight,
+            "day_change_pct": day, "day_change": "5.00", "gain_pct": gain, "price_time": time_}
+
+
+class RulesTest(unittest.TestCase):
+    def keys(self, v, now=T0, limits=None):
+        return sorted((h.key, h.kind) for h in rules.check(v, now, limits))
+
+    def test_quiet_depot(self):
+        self.assertEqual(self.keys(valued([pos(ETF, "fund"), pos(STOCK)])), [])
+
+    def test_moves(self):
+        v = valued([pos(ETF, "fund", day="-5.20"), pos(STOCK, day="4.99"), pos(BTC, "crypto", day="9.00"),
+                    pos("US5949181045", day="7.00", weight="0.50")], total_day_pct="-3.10")
+        self.assertEqual(self.keys(v), [("day:2026-12-03", "depot_day"), (f"move:{ETF}:2026-12-03", "depot_move")])
+        v = valued([pos(BTC, "crypto", day="-10.00")])
+        h = rules.check(v, T0)[0]
+        self.assertEqual((h.kind, h.hours), ("depot_move", 12))
+        self.assertIn("-10.00 % today", h.text)
+
+    def test_friday_move_keeps_its_day(self):
+        saturday = datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc)
+        v = valued([pos(STOCK, day="6.00", time_="2026-12-04T21:59:00+00:00")])
+        self.assertEqual(self.keys(v, saturday), [(f"move:{STOCK}:2026-12-04", "depot_move")])
+
+    def test_risks(self):
+        v = valued([pos(ETF, "fund", weight="60.00", gain="-40.00"), pos(STOCK, weight="25.00"),
+                    pos(BTC, "crypto", weight="5.00", gain="-31.00")])
+        self.assertEqual(self.keys(v), [(f"loss:{BTC}:2026-12", "depot_risk"), (f"weight:{STOCK}:2026-12", "depot_risk")])
+
+    def test_old_holdings_say_nothing(self):
+        self.assertEqual(self.keys(valued([pos(STOCK, day="9.00")], age=80)), [])
+
+    def test_limits_from_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "rules.json")
+            self.assertEqual(rules.load(path), rules.DEFAULTS)
+            with open(path, "w") as f:
+                json.dump({"move_pct": 4, "day_pct": "x", "unknown": 1, "loss_pct": -5, "concentration_pct": True}, f)
+            lim = rules.load(path)
+            self.assertEqual(lim, {**rules.DEFAULTS, "move_pct": 4})
+            self.assertEqual(self.keys(valued([pos(STOCK, day="4.50")]), limits=lim),
+                             [(f"move:{STOCK}:2026-12-03", "depot_move")])
+            with open(path, "w") as f:
+                f.write("{broken")
+            self.assertEqual(rules.load(path), rules.DEFAULTS)
 
 
 class ServerTest(unittest.TestCase):
@@ -388,10 +444,23 @@ class ServerTest(unittest.TestCase):
         self.push({"tr_status": "ready", "snapshot": snapshot.make(holdings())})
         self.push({"tr_status": "needs_login"})
         self.push({"tr_status": "needs_login"})  # still lost: no second hint
-        self.assertEqual(self.hints, [("tr_login", "login", True)])
+        login = lambda: [h for h in self.hints if h[0] == "tr_login"]  # noqa: E731
+        self.assertEqual(login(), [("tr_login", "login", True)])
         self.push({"tr_status": "ready"})
         self.push({"tr_status": "needs_login"})  # lost again after a login: reported again
-        self.assertEqual(len(self.hints), 2)
+        self.assertEqual(len(login()), 2)
+
+    def test_rules_hint_once(self):
+        self.src.ls_prices["44039"] = (136.0, 128.0)  # +6.25 % today, within 5 % of Trade Republic's 130
+        self.push({"tr_status": "ready", "snapshot": snapshot.make(holdings())})
+        etf = [h for h in self.hints if h[0].startswith(f"move:{ETF}:")]
+        self.assertEqual([(k, urgent) for k, _, urgent in etf], [(etf[0][0], False)])
+        self.assertIn(("depot_move", False), [(k, u) for key, k, u in self.hints if key.startswith(f"move:{BTC}:")])
+        n = len(self.hints)
+        run(server.state.tick())
+        self.now += timedelta(hours=13)
+        run(server.state.tick())
+        self.assertEqual(len(self.hints), n)  # each matter once
 
     def test_login_through_the_assistant(self):
         old = server.WAIT_FOR_PI

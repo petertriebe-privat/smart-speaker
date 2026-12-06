@@ -9,7 +9,8 @@ not fire events). The script turns the hint into the assistant's event: urgent o
     - if: [{condition: template, value_template: '{{ urgent | default(false) | bool(false) }}'}]
       then: [{event: jarvis_task, event_data: {title: Depot, deliver: telegram,
               instruction: "Depot hint: {{ text }}"}}]
-      else: [{event: jarvis_suggestion, event_data: {key: '{{ key }}', kind: '{{ kind }}', text: '{{ text }}'}}]
+      else: [{event: jarvis_suggestion, event_data: {key: '{{ key }}', kind: '{{ kind }}', text: '{{ text }}',
+              hours: '{{ hours | default(24) | int(24) }}'}}]
 
 Environment: HA_URL (the Home Assistant base URL), HA_TOKEN_FILE (default /run/secrets/ha_token),
 HA_SCRIPT (default script.depot_hinweis). Without URL or token the hints are only logged.
@@ -24,6 +25,7 @@ from pathlib import Path
 log = logging.getLogger("portfolio.notify")
 
 REPEAT_AFTER = timedelta(hours=12)  # the same hint (key) at most this often
+KEEP = timedelta(days=62)  # sent.json forgets older keys
 
 
 async def httpx_post(url, token, body):
@@ -37,10 +39,10 @@ class HomeAssistant:
     def __init__(self, url, token, script="script.depot_hinweis", post=httpx_post):
         self.url, self.token, self.script, self.post = url.rstrip("/"), token, script, post
 
-    async def hint(self, key, kind, text, urgent=False):
+    async def hint(self, key, kind, text, urgent=False, hours=24):
         await self.post(f"{self.url}/api/services/script/turn_on", self.token, {
             "entity_id": self.script,
-            "variables": {"key": key, "kind": kind, "text": text, "urgent": bool(urgent)}})
+            "variables": {"key": key, "kind": kind, "text": text, "urgent": bool(urgent), "hours": int(hours)}})
 
     @classmethod
     def from_env(cls):
@@ -66,22 +68,22 @@ class Notifier:
         except (OSError, ValueError):
             return {}
 
-    async def send(self, key, kind, text, urgent=False):
+    async def send(self, key, kind, text, urgent=False, hours=24, repeat_after=REPEAT_AFTER):
         """True if sent."""
         sent = self._sent()
         last = sent.get(key)
-        if last and self.clock() - datetime.fromisoformat(last) < REPEAT_AFTER:
+        if last and self.clock() - datetime.fromisoformat(last) < repeat_after:
             return False
         if self.target is None:
             log.info("hint (no Home Assistant configured) %s: %s", key, text)
             return False
         try:
-            await self.target.hint(key, kind, text, urgent)
+            await self.target.hint(key, kind, text, urgent, hours)
         except Exception as e:  # noqa: BLE001 - a hint must never break the push
             log.warning("hint %s failed: %s", key, type(e).__name__)
             return False
         sent[key] = self.clock().isoformat(timespec="seconds")
-        self._write(sent)
+        self._write({k: t for k, t in sent.items() if self.clock() - datetime.fromisoformat(t) < KEEP})
         log.info("hint sent: %s", key)
         return True
 

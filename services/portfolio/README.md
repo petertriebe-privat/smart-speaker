@@ -12,7 +12,7 @@ pinned in `requirements.txt`. Using it may be against Trade Republic's terms.
 | Where | Files | Does |
 |---|---|---|
 | Raspberry Pi (home) | `tr_source.py`, `snapshot.py`, `cli.py`, `install.sh`, `systemd/` | the Trade Republic session; fetches the holdings four times on weekdays and twice on weekends and pushes a snapshot (no cookies, no account numbers) to the server; `portfolio-watch` completes logins requested through the assistant and resumes the session every two hours |
-| Server (VPS) | `server.py`, `quotes.py`, `valuation.py`, `snapshot.py`, `notify.py`, `Dockerfile` | checks and keeps the snapshots, quotes from Lang & Schwarz and CoinGecko every 15 min, the valuation, MCP tools `portfolio_overview`, `portfolio_positions`, `portfolio_history`, `portfolio_login_start`, `portfolio_login_code`; hints to the assistant through Home Assistant |
+| Server (VPS) | `server.py`, `quotes.py`, `valuation.py`, `snapshot.py`, `notify.py`, `rules.py`, `Dockerfile` | checks and keeps the snapshots, quotes from Lang & Schwarz and CoinGecko every 15 min, the valuation, MCP tools `portfolio_overview`, `portfolio_positions`, `portfolio_history`, `portfolio_login_start`, `portfolio_login_code`; hints to the assistant through Home Assistant |
 
 The server never holds the session: nothing there, the OpenHands agents included, can trade.
 
@@ -24,9 +24,9 @@ The server never holds the session: nothing there, the OpenHands agents included
 | 2. Snapshot and valuation (`snapshot.py`, `valuation.py`) | done |
 | 3. Public quotes (`quotes.py`) | done |
 | 4. Push from the Pi, server with reading tools | done |
-| 5. Rules and alerts as events | started: a lost session is reported; login through the assistant |
+| 5. Rules and alerts as events | done: generic rules (`rules.py`), a lost session, login through the assistant; the strategy's rules come with #54 |
 | 6. Drive copy | open |
-| 7. Core: suggestion event, mail trigger | open |
+| 7. Core: suggestion event, mail trigger | suggestion event done (`<slug>_suggestion`); mail trigger open |
 
 ## Quotes
 
@@ -85,8 +85,21 @@ request in between).
 `notify.py` calls a Home Assistant script with the token of a non-admin user (a non-admin may call
 services but not fire events) and the variables `key`, `kind`, `text`, `urgent`. The script turns
 an urgent hint into a `jarvis_task` delivered by Telegram, the others into a `jarvis_suggestion`
-(the YAML is in `notify.py`). The same key is sent at most every 12 hours, again at once after the
-cause went away (a login). Hints so far: `tr_login` (the session is lost).
+(the YAML is in `notify.py`), which the assistant's initiative weighs like its own ideas and
+tells when it helps (Echo). The login hint is sent at most every 12 hours, again at once after a
+login; a rule's hint once per key.
+
+| Hint | Kind | When | Key (once per) |
+|---|---|---|---|
+| lost session | `login`, urgent | the Pi reports `needs_login` | 12 hours |
+| a position moved | `depot_move` | ≥ 5 % today (crypto ≥ 10 % in 24 h), the position ≥ 1 % of the depot | position and trading day |
+| the depot moved | `depot_day` | ≥ 3 % today | trading day |
+| concentration | `depot_risk` | a single stock or crypto > 20 % of the depot | position and month |
+| loss | `depot_risk` | a single stock or crypto ≥ 30 % below its buy-in | position and month |
+
+No buy or sell advice yet: that needs the user's strategy (#54). The rules say nothing about
+holdings older than 72 hours. Thresholds: `rules.json` in the state dir, e.g. `{"move_pct": 4}`
+(the keys in `rules.DEFAULTS`).
 
 ## On the Raspberry Pi
 

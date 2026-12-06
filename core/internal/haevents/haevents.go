@@ -1,10 +1,13 @@
 // Package haevents: events from Home Assistant to the assistant, as devices/atoms3r/src/services/
 // ha_events.cpp: a permanent WebSocket to HA's API (/api/websocket, admin token) subscribed to
-// three event types (<slug>: prompts.Slug(), jarvis by default) any HA automation can fire with the action `event:`:
+// four event types (<slug>: prompts.Slug(), jarvis by default) any HA automation can fire with the action `event:`:
 //
 //	<slug>_announce     {text}                         the assistant says the text
 //	<slug>_task         {title, instruction, deliver}  the assistant carries out the instruction
 //	<slug>_conversation {text, person?, insist?}       the assistant starts a conversation at the speaker
+//	<slug>_suggestion   {key, kind, text, person?, hours?}  a candidate for the assistant's initiative:
+//	                    weighed like the ones it finds itself, told when it helps (the same key is
+//	                    one matter; hours: how long it matters, 24 by default)
 //
 // <slug>_announce and <slug>_conversation take an optional room: the assistant speaker there.
 //
@@ -27,7 +30,7 @@ import (
 // The event types, prefixed with the slug of the assistant's name (jarvis_announce by default).
 func types() []string {
 	p := prompts.Slug()
-	return []string{p + "_announce", p + "_task", p + "_conversation"}
+	return []string{p + "_announce", p + "_task", p + "_conversation", p + "_suggestion"}
 }
 
 type Events struct {
@@ -41,6 +44,8 @@ type Events struct {
 	// for announcements), when the event names one (#65); nil = the room is ignored.
 	SpeakIn        func(room, text string) string
 	ConversationIn func(room, text, person string, insist bool) string
+	// Suggestion: a candidate for the initiative (kind already checked); nil = ignored.
+	Suggestion func(key, kind, text, person string, hours int) string
 }
 
 // Run keeps the connection, reconnecting after HA_EVENTS_RETRY_MS. Start as a goroutine.
@@ -142,6 +147,9 @@ func (e *Events) onEvent(kind string, raw json.RawMessage) {
 		Person      string `json:"person"`
 		Insist      bool   `json:"insist"`
 		Room        string `json:"room"`
+		Key         string `json:"key"`
+		Kind        string `json:"kind"`
+		Hours       int    `json:"hours"`
 	}
 	json.Unmarshal(raw, &data)
 	switch strings.TrimPrefix(kind, prompts.Slug()+"_") {
@@ -167,5 +175,36 @@ func (e *Events) onEvent(kind string, raw json.RawMessage) {
 			return
 		}
 		log.Printf("[HA event] %s", e.Conversation(data.Text, e.ByName(data.Person), data.Insist))
+	case "suggestion":
+		if e.Suggestion == nil || strings.TrimSpace(data.Text) == "" {
+			return
+		}
+		person := ""
+		if data.Person != "" {
+			person = e.ByName(data.Person)
+		}
+		log.Printf("[HA event] %s", e.Suggestion(data.Key, Kind(data.Kind), data.Text, person, data.Hours))
 	}
+}
+
+// Kind: an event's kind as an initiative kind: lower case letters, digits and _, at most 30,
+// "home_assistant" when nothing is left. The kind counts the user's reactions, so an automation
+// names its kinds (depot_move, depot_risk).
+func Kind(kind string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(kind)) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_':
+			b.WriteRune(r)
+		case r == ' ' || r == '-':
+			b.WriteByte('_')
+		}
+		if b.Len() >= 30 {
+			break
+		}
+	}
+	if b.Len() == 0 {
+		return "home_assistant"
+	}
+	return b.String()
 }
