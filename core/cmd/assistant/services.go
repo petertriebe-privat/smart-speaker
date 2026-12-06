@@ -368,7 +368,7 @@ func (d *device) setupServices() {
 					return d.requestConversation(live.Request{Reason: text, Person: person, Insist: insist,
 						Repeat: time.Duration(prompts.Int("SPEAKER_REPEAT_MS", 5000)) * time.Millisecond})
 				},
-				SpeakIn: s.announcer.SpeakIn,
+				SpeakIn: s.announcer.SpeakIn, Suggestion: d.haSuggestion,
 				ConversationIn: func(room, text, person string, insist bool) string {
 					if person == "" {
 						person = s.people.Admin()

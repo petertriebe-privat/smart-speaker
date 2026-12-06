@@ -14,7 +14,8 @@ GET /portfolio/login every few seconds. portfolio_login_start leaves a request t
 the login (Trade Republic sends a code to the user's app) and pushes needs_code; the assistant asks
 the user for the code, portfolio_login_code leaves it for the Pi (in memory only, for
 CODE_TTL), the Pi completes the login and pushes a fresh snapshot. When the Pi reports a lost
-session, a hint goes to the assistant through Home Assistant (notify.py).
+session, a hint goes to the assistant through Home Assistant (notify.py), and so do the rules'
+hints on the depot after each quote round (rules.py).
 
 Quotes: every 15 minutes while Lang & Schwarz trades (Mon-Fri 07:30-23:00 Berlin), crypto only
 otherwise, with a full refresh every 3 hours. Environment: STATE_DIR (/data), HOST, PORT
@@ -41,6 +42,7 @@ from starlette.routing import Mount, Route
 
 import notify
 import quotes as quotes_mod
+import rules
 import snapshot as snap_mod
 import valuation
 
@@ -119,6 +121,7 @@ class State:
                 self.quotes.check(saved)
                 self.last_full = self.clock()
                 self._record_day(saved)
+            await self.check_rules()
         return {"ok": True, "positions": len(saved["positions"]) if saved else None}
 
     # --- login through the assistant ---
@@ -174,6 +177,18 @@ class State:
             if full:
                 self.last_full = t
             self._record_day(snap)
+        await self.check_rules()
+
+    async def check_rules(self):
+        """rules.py on the latest valuation: each new hint to the assistant's initiative, once."""
+        v = self.valuation()
+        if v is None:
+            return []
+        sent = []
+        for h in rules.check(v, self.clock(), rules.load(self.dir / "rules.json")):
+            if await self.notifier.send(h.key, h.kind, h.text, hours=h.hours, repeat_after=notify.KEEP):
+                sent.append(h.key)
+        return sent
 
     def valuation(self):
         snap = self.store.latest()
