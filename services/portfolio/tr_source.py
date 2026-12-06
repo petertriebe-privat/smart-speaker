@@ -194,6 +194,9 @@ READY, NEEDS_LOGIN, NEEDS_CODE, BACKOFF = "ready", "needs_login", "needs_code", 
 
 BACKOFF_SECONDS = 3 * 3600  # after a 429 without Retry-After
 FRESH_SECONDS = 240  # pytr refreshes the session after 290 s
+# How long a started login waits for the code. Trade Republic's countdownInSeconds (~30 s) is only
+# the wait before the code may be sent again by SMS; a code relayed through the assistant takes longer.
+CODE_WINDOW = 300
 CODE_RE = re.compile(r"\d{4}")
 
 
@@ -310,8 +313,9 @@ class TRSource:
         return READY
 
     def start_login(self):
-        """Start a login: Trade Republic sends a code to the user's app. Returns the seconds the code
-        is valid. A login still running is reused instead of sending a second code."""
+        """Start a login: Trade Republic sends a code to the user's app. Returns the seconds the login
+        waits for the code (CODE_WINDOW at least). A login still running is reused instead of sending
+        a second code."""
         self._guard_backoff()
         if self.status() == NEEDS_CODE:
             return int(self.countdown_until - self.clock())
@@ -326,10 +330,11 @@ class TRSource:
         except ValueError as e:  # pytr: WAF block, errors in the answer
             raise LoginError(str(e)) from None
         self.api = api
-        self.countdown_until = self.clock() + countdown
+        window = max(countdown, CODE_WINDOW)
+        self.countdown_until = self.clock() + window
         self._set(NEEDS_CODE, login_started=self.clock())
-        log.info("login started, code valid for %ds", countdown)
-        return countdown
+        log.info("login started, waiting %ds for the code", window)
+        return window
 
     def submit_code(self, code):
         """Complete the login with the code from the app."""

@@ -11,8 +11,8 @@ pinned in `requirements.txt`. Using it may be against Trade Republic's terms.
 
 | Where | Files | Does |
 |---|---|---|
-| Raspberry Pi (home) | `tr_source.py`, `snapshot.py`, `cli.py`, `install.sh`, `systemd/` | the Trade Republic session; fetches the holdings four times on weekdays and twice on weekends and pushes a snapshot (no cookies, no account numbers) to the server |
-| Server (VPS) | `server.py`, `quotes.py`, `valuation.py`, `snapshot.py`, `Dockerfile` | checks and keeps the snapshots, quotes from Lang & Schwarz and CoinGecko every 15 min, the valuation, MCP tools `portfolio_overview`, `portfolio_positions`, `portfolio_history` |
+| Raspberry Pi (home) | `tr_source.py`, `snapshot.py`, `cli.py`, `install.sh`, `systemd/` | the Trade Republic session; fetches the holdings four times on weekdays and twice on weekends and pushes a snapshot (no cookies, no account numbers) to the server; `portfolio-watch` completes logins requested through the assistant and resumes the session every two hours |
+| Server (VPS) | `server.py`, `quotes.py`, `valuation.py`, `snapshot.py`, `notify.py`, `Dockerfile` | checks and keeps the snapshots, quotes from Lang & Schwarz and CoinGecko every 15 min, the valuation, MCP tools `portfolio_overview`, `portfolio_positions`, `portfolio_history`, `portfolio_login_start`, `portfolio_login_code`; hints to the assistant through Home Assistant |
 
 The server never holds the session: nothing there, the OpenHands agents included, can trade.
 
@@ -24,7 +24,7 @@ The server never holds the session: nothing there, the OpenHands agents included
 | 2. Snapshot and valuation (`snapshot.py`, `valuation.py`) | done |
 | 3. Public quotes (`quotes.py`) | done |
 | 4. Push from the Pi, server with reading tools | done |
-| 5. Rules and alerts as events | open |
+| 5. Rules and alerts as events | started: a lost session is reported; login through the assistant |
 | 6. Drive copy | open |
 | 7. Core: suggestion event, mail trigger | open |
 
@@ -60,6 +60,34 @@ the time Trade Republic asks (three hours without `Retry-After`), also across re
 Credentials: a JSON file `{"phone": "+49…", "pin": "…"}` in `/run/secrets`, never in the
 environment, a log or the repository.
 
+## Login through the assistant
+
+The Pi cannot be reached from the server, so `portfolio-watch` asks it (`GET /portfolio/login`)
+every 20 s, every 3 s while a login waits for the code.
+
+1. The Pi finds the session gone (the keep-alive, or a push) and reports `needs_login`; the server
+   sends an urgent hint (below) and the assistant asks the admin by Telegram whether to log in.
+2. `portfolio_login_start`: the Pi starts the login, Trade Republic sends a code to the app, the Pi
+   reports `needs_code`. The login waits five minutes for the code (Trade Republic's own countdown
+   of about 30 s is only the wait before the code may come by SMS).
+3. `portfolio_login_code`: the code goes to the Pi (in the server's memory only, for five
+   minutes), the Pi completes the login and pushes a fresh snapshot. A wrong code may be retried.
+
+The tools wait up to 25 s for the Pi's answer. A login only reads, like every request of this
+service (Read only).
+
+`state/session.log` on the Pi has a line for each resume, loss and login: how long Trade Republic
+keeps a web session (the first one lasted between 21 and 37 hours, with 12 to 16 hours without a
+request in between).
+
+## Hints to the assistant
+
+`notify.py` calls a Home Assistant script with the token of a non-admin user (a non-admin may call
+services but not fire events) and the variables `key`, `kind`, `text`, `urgent`. The script turns
+an urgent hint into a `jarvis_task` delivered by Telegram, the others into a `jarvis_suggestion`
+(the YAML is in `notify.py`). The same key is sent at most every 12 hours, again at once after the
+cause went away (a login). Hints so far: `tr_login` (the session is lost).
+
 ## On the Raspberry Pi
 
 No container: a Pi 3 has 1 GB and Chromium only runs for the seconds of a login.
@@ -73,7 +101,8 @@ sudo -u portfolio /opt/portfolio/venv/bin/python /opt/portfolio/cli.py fetch
 ```
 
 `status` shows whether the session can still be resumed, without sending a code. Over SSH, add
-`-t` (`ssh -t <pi> sudo -u portfolio …`) so the prompts work.
+`-t` (`ssh -t <pi> sudo -u portfolio …`) so the prompts work. The timer's push and the watch share
+the session under a lock (`state/session.lock`).
 
 ## On the server
 
@@ -90,15 +119,17 @@ services:
     container_name: portfolio
     restart: unless-stopped
     network_mode: host          # 127.0.0.1:8130, reached through nginx
-    env_file: portfolio.env     # PORTFOLIO_PUSH_TOKEN, PORTFOLIO_READ_TOKEN
-    volumes: [./data:/data]
+    env_file: portfolio.env     # PORTFOLIO_PUSH_TOKEN, PORTFOLIO_READ_TOKEN, HA_URL
+    volumes:
+      - ./data:/data
+      - ./ha_token:/run/secrets/ha_token:ro   # owner 10001, 0400: the depot user's token
     mem_limit: 192m
 ```
 
 nginx, next to the other MCP servers (the MCP SDK checks the host against DNS rebinding):
 
 ```
-location ~ ^/portfolio/(mcp|snapshot)$ {
+location ~ ^/portfolio/(mcp|snapshot|login)$ {
     proxy_pass http://127.0.0.1:8130;
     proxy_set_header Host 127.0.0.1:8130;
     proxy_http_version 1.1;
@@ -109,14 +140,14 @@ location ~ ^/portfolio/(mcp|snapshot)$ {
 
 On the Pi, `/etc/portfolio/push.json` (owner `portfolio`, 0600): `{"url":
 "https://<server>/portfolio/snapshot", "token": "<PORTFOLIO_PUSH_TOKEN>"}`, then `install.sh` again
-enables the timer. The assistant: `connect_mcp_server` with name `depot`, the URL
+enables the timer and the watch. The assistant: `connect_mcp_server` with name `depot`, the URL
 `https://<server>/portfolio/mcp` and `PORTFOLIO_READ_TOKEN`, private (the admin only).
 
 ## Tests
 
 ```
 pip install -r requirements.txt
-python -m unittest -v test_tr_source test_portfolio
+python -m unittest -v test_tr_source test_portfolio test_cli
 ```
 
 Offline: fake HTTP, websocket and quote sources, no account.

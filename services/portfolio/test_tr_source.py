@@ -249,11 +249,11 @@ class LoginTest(Temp):
 
     def test_login_with_code(self):
         src, http = self.source()
-        self.assertEqual(src.start_login(), 31)
+        self.assertEqual(src.start_login(), tr_source.CODE_WINDOW)
         self.assertEqual(src.status(), tr_source.NEEDS_CODE)
         # a second start while the code is valid sends no second code
         self.now += 5
-        self.assertEqual(src.start_login(), 26)
+        self.assertEqual(src.start_login(), tr_source.CODE_WINDOW - 5)
         self.assertEqual(http.calls.count(("POST", "/api/v1/auth/web/login")), 1)
         self.assertEqual(src.submit_code(" 13 57 "), tr_source.READY)
         self.assertEqual(src.status(), tr_source.READY)
@@ -276,6 +276,8 @@ class LoginTest(Temp):
             src.submit_code("0000")
         self.assertEqual(src.status(), tr_source.NEEDS_CODE)  # may try again within the countdown
         self.now += 60
+        self.assertEqual(src.status(), tr_source.NEEDS_CODE)  # longer than TR's SMS countdown
+        self.now += tr_source.CODE_WINDOW
         self.assertEqual(src.status(), tr_source.NEEDS_LOGIN)  # the code expired
 
     def test_resume_after_restart(self):
@@ -323,7 +325,7 @@ class LoginTest(Temp):
         self.assertEqual(len(http.calls), n)
         self.now += 1200
         http2.login_status = 200
-        self.assertEqual(again.start_login(), 31)
+        self.assertEqual(again.start_login(), tr_source.CODE_WINDOW)
 
     def test_secrets_never_logged(self):
         records = []
