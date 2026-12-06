@@ -76,6 +76,7 @@ var (
 	maxSession         = ms("MAX_SESSION_MS", 20*60*1000)
 	connectTimeout     = ms("CONNECT_TIMEOUT_MS", 15000)
 	speakerLag         = ms("SPEAKER_LAG_MS", 500)
+	audioStall         = ms("AUDIO_STALL_MS", 1000) // stall.go
 	echoTail           = ms("ECHO_TAIL_MS", 300)
 	noticeQuiet        = ms("NOTICE_QUIET_MS", 1000)
 	noticeMaxWait      = ms("NOTICE_MAX_WAIT_MS", 45000)
@@ -338,6 +339,7 @@ type Session struct {
 	// The hold (#59): after the button or the wake word GPT Live hears the user, but what it says
 	// and the tools it calls wait on the device until the device decided whether the first
 	// utterance is a quick command. Released -> played and run; the conversation ends -> dropped.
+	stall     stallWatch // GPT Live's audio stopping mid-speech (stall.go)
 	held      bool
 	holdUntil time.Time
 	heldAudio [][]int16
@@ -566,6 +568,7 @@ func (s *Session) Start(req Request) bool {
 	s.held = !s.quickChecked && s.hooks.QuickCommand != nil
 	s.holdUntil, s.heldAudio, s.heldCalls = time.Now().Add(holdMax), nil, nil
 	s.dropping = false
+	s.stall.reset()
 	if req.Reason == "" && !req.Phone && !req.Again && !req.Wake && !req.Decided { // the button
 		s.ackAt = time.Now().Add(ackWait)
 	}
@@ -958,7 +961,9 @@ func (s *Session) finish() {
 		log.Printf("[Notice] conversation over, not told: %s", n.text)
 	}
 	end.Transcript = s.words.Full()
-	log.Printf("[Session ended] %d s billed, speaker underruns so far %d", end.Seconds, s.speaker.Underruns())
+	stalls, stalled := s.stall.summary()
+	log.Printf("[Session ended] %d s billed, speaker underruns so far %d, audio stalls %d (%.1f s)",
+		end.Seconds, s.speaker.Underruns(), stalls, stalled.Seconds())
 	if s.hooks.OnEnd != nil && (end.Transcript != "" || end.Request.Phone) {
 		go s.hooks.OnEnd(end)
 	}

@@ -192,6 +192,7 @@ func (s *Session) onAudio(b64 string) {
 	}
 	s.outMu.Lock()
 	defer s.outMu.Unlock()
+	s.stall.packet(time.Now(), peakOf(pcm) >= silencePeak, s.out().Queued() == 0)
 	if !s.holdAudio(pcm) {
 		s.play(pcm)
 	}

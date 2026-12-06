@@ -307,6 +307,10 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   sees someone), a phone call only when asked or very important.
 - Backups of the memory in Google Drive, an error log, a self-test; tests on the devices (`jarvis
   ctl`, the M5's serial suite) and an evaluation bench for prompts and tools *(Echo)*.
+- A stuttering voice is diagnosed in the log: when GPT Live's audio stops in the middle of speech,
+  a `[Stall]` line says for how long, the Wi-Fi signal and the TCP retransmissions meanwhile
+  (network or server), and the conversation's end counts them; the Echo's health log keeps the
+  Wi-Fi signal every minute *(Echo, Fire TV, phone)*.
 
 ## Contributing
 

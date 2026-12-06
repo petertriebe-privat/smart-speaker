@@ -18,6 +18,7 @@ import (
 	"echo-assistant/internal/hamqtt"
 	"echo-assistant/internal/memguard"
 	"echo-assistant/internal/mqtt"
+	"echo-assistant/internal/netx"
 	"echo-assistant/internal/tools"
 )
 
@@ -206,29 +207,10 @@ func (d *device) haFire(eventType string, attrs map[string]any) {
 	}
 }
 
-// wifiSignal from /proc/net/wireless: "wlan0: 0000   54.  -56.  -256 ...".
+// wifiSignal: the Wi-Fi signal in dBm for HA, "None" without Wi-Fi.
 func wifiSignal() string {
-	data, _ := os.ReadFile("/proc/net/wireless")
-	return parseWireless(string(data))
-}
-
-func parseWireless(text string) string {
-	for _, line := range strings.Split(text, "\n") {
-		name, rest, ok := strings.Cut(line, ":")
-		if !ok || strings.Contains(name, "|") {
-			continue
-		}
-		f := strings.Fields(rest)
-		if len(f) < 3 {
-			continue
-		}
-		v, err := strconv.ParseFloat(strings.TrimSuffix(f[2], "."), 64)
-		if err == nil && v > 0 {
-			v -= 256 // the 8-bit form of older drivers: the Dot's 199 is -57 dBm
-		}
-		if err == nil && v < 0 && v > -120 {
-			return strconv.Itoa(int(v))
-		}
+	if v, ok := netx.WifiSignal(); ok {
+		return strconv.Itoa(v)
 	}
 	return "None"
 }

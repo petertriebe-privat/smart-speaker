@@ -99,21 +99,3 @@ func TestMacID(t *testing.T) {
 		t.Fatalf("none: %q", got)
 	}
 }
-
-func TestParseWireless(t *testing.T) {
-	text := "Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE\n" +
-		" face | tus | link level noise |  nwid  crypt   frag  retry   misc | beacon | 22\n" +
-		" wlan0: 0000   54.  -56.  -256        0      0      0      0      0        0\n"
-	if got := parseWireless(text); got != "-56" {
-		t.Fatalf("%q", got)
-	}
-	// the Echo Dot 2's driver: the level as an unsigned byte; p2p0 without a link is skipped
-	dot := "  p2p0: 0000    0     0     0        0      0      0      0      0        0\n" +
-		" wlan0: 0000    0   199     0        0      0      0      0      0        0\n"
-	if got := parseWireless(dot); got != "-57" {
-		t.Fatalf("dot: %q", got)
-	}
-	if got := parseWireless(""); got != "None" {
-		t.Fatalf("no wireless: %q", got)
-	}
-}
