@@ -109,8 +109,9 @@ start_bluetooth() {
     BT_PID=$!
 }
 # Once a minute a short health line on the data partition (survives a hang and the reboot after
-# it): load, memory, the busiest processes, new kernel warnings. 16.10.2026 the device answered
-# ping but no SSH until it was power-cycled; the RAM logs were lost.
+# it): load, memory, the Wi-Fi signal (dBm) and the system's TCP retransmissions since boot, the
+# busiest processes, new kernel warnings. 16.10.2026 the device answered ping but no SSH until it
+# was power-cycled; the RAM logs were lost. 04.12.2026 a conversation stalled at -83 dBm.
 HEALTH_AT=0
 health() {
     now=$(cut -d. -f1 /proc/uptime)
@@ -119,7 +120,7 @@ health() {
     grep -q ' /mnt/data ' /proc/mounts || return 0
     f=/mnt/data/jarvis/health.log
     {
-        echo "== $(date '+%Y-%m-%d %H:%M:%S') up $now load $(cut -d' ' -f1-4 /proc/loadavg) free $(sed -n 's/^MemFree: *//p' /proc/meminfo) tmpfs $(df /mnt | awk 'NR==2 {print $5}')"
+        echo "== $(date '+%Y-%m-%d %H:%M:%S') up $now load $(cut -d' ' -f1-4 /proc/loadavg) free $(sed -n 's/^MemFree: *//p' /proc/meminfo) tmpfs $(df /mnt | awk 'NR==2 {print $5}') wifi $(awk '$1 == "wlan0:" {sub(/\.$/, "", $4); print $4}' /proc/net/wireless) retrans $(awk '$1 == "Tcp:" {if (n) {print $i; exit} for (i = 1; i <= NF; i++) if ($i == "RetransSegs") break; n = 1}' /proc/net/snmp)"
         top -b -n 1 2>/dev/null | sed -n '5,9p'
         dmesg -c 2>/dev/null | grep -i -E 'oops|bug|error|warn|hung|blocked|mmc|i2c' | tail -n 5
     } >> "$f"

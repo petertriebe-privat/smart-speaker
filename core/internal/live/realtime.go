@@ -283,6 +283,7 @@ func (s *Session) rtEvent(data []byte) {
 		s.rtResponding.Store(true)
 	case "response.done":
 		s.rtResponding.Store(false)
+		s.stall.idle()
 		if u := ev.Response.Usage; u.InputTokens+u.OutputTokens > 0 {
 			log.Printf("[Realtime] tokens in %d, out %d", u.InputTokens, u.OutputTokens)
 		}
