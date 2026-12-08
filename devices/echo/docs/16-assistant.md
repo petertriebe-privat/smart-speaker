@@ -398,6 +398,13 @@ The service loop is replaced by a deploy, but keeps running in the old version u
 
 Tests without a person at the device: `core/tools/make_test_speech.py` generates a spoken question via OpenAI TTS; `ctl inject` plays it in as the microphone. The sink monitor (`parec -d lab126-sink.monitor`) proves the output.
 
+Standalone readback (timers, announcements and Fire TV text mode) requests 24 kHz mono PCM
+from a tool-free `gpt-realtime-2.1-mini` session. Telegram/WhatsApp voice replies request
+Ogg Opus from `gpt-audio-1.5` via Audio Chat Completions. Both use the existing OpenAI key.
+For an on-device smoke test, use a fresh timer or text answer rather than a cached greeting,
+check that German numbers and times are read back correctly, and verify a newly recorded
+voice note plays in each messenger. GPT Live and push-to-talk use their own paths.
+
 ## Tested (2026-10-16)
 
 | Test | Result |

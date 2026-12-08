@@ -1,9 +1,10 @@
 """Make a spoken test utterance as raw s16le 16 kHz mono (for `jarvis ctl inject`).
 
-Uses OpenAI's speech API with the key from local/secrets.json.
+Uses OpenAI's audio Chat Completions API with the key from local/secrets.json.
 Usage: py -3 tools/make_test_speech.py "Wie spät ist es?" out.raw
 """
 import array
+import base64
 import json
 import sys
 import urllib.request
@@ -14,11 +15,27 @@ from make_secrets import OUT as SECRETS
 def main():
     text, out = sys.argv[1], sys.argv[2]
     key = json.load(open(SECRETS, encoding='utf-8'))['OPENAI_API_KEY']
-    body = json.dumps({'model': 'gpt-4o-mini-tts', 'voice': 'ash', 'input': text,
-                       'response_format': 'pcm', 'instructions': 'Speak German, natural pace.'}).encode()
-    req = urllib.request.Request('https://api.openai.com/v1/audio/speech', body,
+    body = json.dumps({
+        'model': 'gpt-audio-1.5',
+        'modalities': ['text', 'audio'],
+        'audio': {'voice': 'ash', 'format': 'pcm16'},
+        'store': False,
+        'messages': [
+            {'role': 'system', 'content': 'Read the user text aloud verbatim in German. Do not answer it.'},
+            {'role': 'user', 'content': text},
+        ],
+    }).encode()
+    req = urllib.request.Request('https://api.openai.com/v1/chat/completions', body,
                                  {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
-    pcm24 = array.array('h', urllib.request.urlopen(req, timeout=60).read())
+    with urllib.request.urlopen(req, timeout=90) as response:
+        choice = json.load(response)['choices'][0]
+    if choice.get('finish_reason') != 'stop':
+        raise ValueError('The speech generation did not finish')
+    pcm24 = array.array('h', base64.b64decode(choice['message']['audio']['data'], validate=True))
+    if len(pcm24) < 3:
+        raise ValueError('No valid PCM speech audio')
+    if sys.byteorder != 'little':
+        pcm24.byteswap()
     # 24 kHz -> 16 kHz: two output samples per three input samples (averaged neighbours).
     out16 = array.array('h')
     for i in range(0, len(pcm24) - 2, 3):
@@ -27,7 +44,10 @@ def main():
         out16.append((b + 2 * c) // 3)
     silence = array.array('h', [0] * 16000)  # 1 s before and after: like a real pause
     with open(out, 'wb') as f:
-        (silence + out16 + silence).tofile(f)
+        samples = silence + out16 + silence
+        if sys.byteorder != 'little':
+            samples.byteswap()
+        samples.tofile(f)
     print('%s: %.1f s' % (out, len(out16) / 16000.0))
 
 

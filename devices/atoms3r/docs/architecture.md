@@ -36,9 +36,11 @@ Google services [google.md](google.md); for the planned Android app [mobile.md](
   0.3 s before the first voice to 1 s after the last, then the microphone.
   - From the first voice GPT Live connects ahead (`warm`): no audio, no greeting, no timers; a
     quick command or a silent end closes it without a tone (`dropWarm`). At the wake word the worker
-    opens a TLS connection to OpenAI (`first_words::prepare`) for the transcription, the Decisions
-    call and the spoken answer, closed after the verdict (~40 KB internal RAM): a new connection per
-    request took the transcription 2.5-4.5 s and the decision 1.9 s, kept 0.7-1.2 s and 0.5 s.
+    opens a TLS connection to OpenAI (`first_words::prepare`) for transcription and the Decisions
+    call. For spoken time/date answers it releases that connection before a separate, text-only
+    Realtime request (`gpt-realtime-2.1-mini`); the response is 24 kHz mono PCM. This does not
+    use the warmed GPT Live conversation. Messenger voice replies use Audio Chat Completions
+    (`gpt-audio-1.5`) for Ogg Opus; an unusable voice reply falls back to the existing text path.
   - GPT Live takes at most 1.2x real time in bursts of up to 5 s: `sendMicrophone` keeps a credit
     of `MIC_BURST_MS`, refilled at 1.1x.
   - Measured with the serial test `~<sentence>` (the TTS speaks it, fed in real time as the first

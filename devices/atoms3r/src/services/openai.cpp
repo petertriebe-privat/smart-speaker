@@ -77,20 +77,6 @@ String errorMessage(int status, const PsramSink& reply)
     return status < 0 ? HTTPClient::errorToString(status) : "HTTP " + String(status);
 }
 
-String speech(const String& text, const char* format, PsramSink& audio)
-{
-    JsonDocument body;
-    body["model"] = TTS_MODEL;
-    body["voice"] = LIVE_VOICE;
-    body["input"] = text;
-    body["instructions"] = TTS_INSTRUCTIONS;
-    body["response_format"] = format;
-    const int status = post("/v1/audio/speech", body, audio);
-    if (status != 200) return "speech synthesis failed (" + errorMessage(status, audio) + ")";
-    if (audio.size < 2) return "no audio data";
-    return "";
-}
-
 String transcribe(const uint8_t* audio, size_t length, const char* filename, String& error)
 {
     const char* const fields[] = {"model", TRANSCRIBE_MODEL, "language", "de", "response_format", "json", nullptr};

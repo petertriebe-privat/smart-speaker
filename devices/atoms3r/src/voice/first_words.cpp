@@ -25,7 +25,7 @@
 namespace first_words {
 namespace {
 
-// One connection to OpenAI for the transcription, the Decisions question and a spoken answer,
+// One connection to OpenAI for transcription and the Decisions question,
 // opened at the wake word while the user speaks (prepare()) and closed after the verdict (its
 // ~40 KB of internal RAM): a TLS handshake costs the ESP32 1-2 s, and with a new connection per
 // request the decision took 4.4 s after the words (28.10.2026).
@@ -105,20 +105,6 @@ String transcribe(const uint8_t* wavData, size_t length, String& error)
     String text = parsed["text"] | "";
     text.trim();
     return text;
-}
-
-// The assistant's voice (TTS_MODEL, 24 kHz PCM16) into `audio`; "" or an error text.
-String speech(const String& text, PsramSink& audio)
-{
-    JsonDocument body;
-    body["model"] = TTS_MODEL;
-    body["voice"] = LIVE_VOICE;
-    body["input"] = text;
-    body["instructions"] = TTS_INSTRUCTIONS;
-    body["response_format"] = "pcm";
-    const int status = requestJson("/v1/audio/speech", body, audio);
-    if (status != 200 || audio.size < 2) return "speech synthesis failed (" + openai::errorMessage(status, audio) + ")";
-    return "";
 }
 
 // The job and its result, between the main loop and the worker.
@@ -275,7 +261,9 @@ void work()
             if (choice == "home") r.verdict = home(r.text, r.detail);
             else if (choice == "time" || choice == "date") {
                 PsramSink spoken(2 * 1024 * 1024);
-                const String failed = speech(clockAnswer(choice == "date"), spoken);
+                // Release the quick request's TLS heap before opening the speech WebSocket.
+                client().stop();
+                const String failed = openai::speech(clockAnswer(choice == "date"), "pcm", spoken);
                 if (failed.isEmpty()) {
                     r.verdict = Verdict::Spoken;
                     r.speechSamples = spoken.size / 2;

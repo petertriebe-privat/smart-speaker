@@ -128,16 +128,6 @@ func Responses(ctx context.Context, body map[string]any) (*Response, error) {
 	return &r, nil
 }
 
-// Speech: text to speech in the assistant's voice. format "pcm" (24 kHz PCM16) or "opus".
-func Speech(ctx context.Context, text, format string) ([]byte, error) {
-	var audio []byte
-	err := Post(ctx, "/v1/audio/speech", map[string]any{
-		"model": prompts.Text("TTS_MODEL"), "voice": prompts.Text("LIVE_VOICE"), "input": text,
-		"instructions": prompts.Text("TTS_INSTRUCTIONS"), "response_format": format,
-	}, &audio)
-	return audio, err
-}
-
 // Transcribe: speech to text (German). filename tells the format ("voice.ogg").
 func Transcribe(ctx context.Context, audio []byte, filename string) (string, error) {
 	return TranscribeHint(ctx, audio, filename, "")
