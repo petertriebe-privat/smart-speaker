@@ -60,12 +60,44 @@ func (a *Account) calendars() ([]calendar, error) {
 	if ws != nil {
 		out, err := a.mcpCalendars(ws)
 		if err == nil {
-			a.cal.mu.Lock()
-			a.cal.cache, a.cal.at = append([]calendar(nil), out...), time.Now()
-			a.cal.mu.Unlock()
+			a.keepCalendars(out)
+			return out, nil
 		}
-		return out, err
+		if !policyRefusal(err) {
+			return nil, err
+		}
+		// One calendar of the list (e.g. one shared from a Workspace with a DLP rule) makes Google
+		// refuse the whole list_calendars (seen 2026-12-06), while list_events of the main calendar
+		// still works: the list over REST while allowed, else the main calendar alone. Its events
+		// stay on MCP; a refused calendar is skipped there.
+		if restAllowed(time.Now()) {
+			if out, restErr := a.restCalendars(); restErr == nil && len(out) > 0 && out[0].Primary {
+				log.Printf("[Google] MCP list_calendars refused by a policy: the list over REST (%v)", err)
+				return out, nil
+			}
+		}
+		log.Printf("[Google] MCP list_calendars refused by a policy: the main calendar only (%v)", err)
+		out = []calendar{mainCalendar()}
+		a.keepCalendars(out)
+		return out, nil
 	}
+	return a.restCalendars()
+}
+
+// policyRefusal: Google's MCP server refused the call by a DLP or grounding policy (a calendar
+// whose owner keeps it from AI agents), not for the login.
+func policyRefusal(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "restricted by DLP or grounding policies")
+}
+
+func (a *Account) keepCalendars(out []calendar) {
+	a.cal.mu.Lock()
+	a.cal.cache, a.cal.at = append([]calendar(nil), out...), time.Now()
+	a.cal.mu.Unlock()
+}
+
+// restCalendars: calendars() over the REST API's calendarList.
+func (a *Account) restCalendars() ([]calendar, error) {
 	ctx, cancel := callContext()
 	defer cancel()
 	var answer map[string]any
@@ -102,9 +134,7 @@ func (a *Account) calendars() ([]calendar, error) {
 			out = append(out, c)
 		}
 	}
-	a.cal.mu.Lock()
-	a.cal.cache, a.cal.at = append([]calendar(nil), out...), time.Now()
-	a.cal.mu.Unlock()
+	a.keepCalendars(out)
 	return out, nil
 }
 
