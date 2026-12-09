@@ -2,6 +2,7 @@ package google
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,7 +23,8 @@ type fakeMCP struct {
 	calls    []fakeCall
 	reject   map[string]bool
 	bearers  []string
-	approval map[string]bool // tools answered as Google does when it wants the user's approval
+	approval map[string]bool   // tools answered as Google does when it wants the user's approval
+	refused  map[string]string // tools answered with this tool error (isError)
 }
 
 type fakeCall struct {
@@ -59,7 +61,12 @@ func (f *fakeMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.calls = append(f.calls, fakeCall{req.Params.Name, req.Params.Arguments})
 		h := f.handlers[req.Params.Name]
 		approval := f.approval[req.Params.Name]
+		refused := f.refused[req.Params.Name]
 		f.mu.Unlock()
+		if refused != "" {
+			result = map[string]any{"isError": true, "content": []any{map[string]any{"type": "text", "text": refused}}}
+			break
+		}
 		if approval { // as calendarmcp's v1self answered create_event on 2026-12-03
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(400)
@@ -124,7 +131,7 @@ func agentAccount(t *testing.T, handlers map[string]func(map[string]any) any) (*
 	}
 	oldLocal := time.Local
 	time.Local = berlin
-	f := &fakeMCP{handlers: handlers, reject: map[string]bool{}, approval: map[string]bool{}}
+	f := &fakeMCP{handlers: handlers, reject: map[string]bool{}, approval: map[string]bool{}, refused: map[string]string{}}
 	tokens := &fakeTokens{}
 	mcpServer, tokenServer := httptest.NewServer(f), httptest.NewServer(tokens)
 	oldTokenURL := tokenURL
@@ -224,6 +231,29 @@ func TestCalendarMCP(t *testing.T) {
 	args = f.last("create_event")
 	if args["allDay"] != false || args["startTime"] != "2026-12-03T10:00:00" || args["endTime"] != "2026-12-03T10:30:00" {
 		t.Errorf("timed create_event args %v", args)
+	}
+}
+
+// A calendar under a DLP or grounding policy makes Google refuse list_calendars (seen 2026-12-06)
+// while the main calendar's events still come: the calendar keeps working (the list over REST
+// while allowed; here the fake REST list is empty, so the main calendar alone).
+func TestCalendarListRefusedByPolicy(t *testing.T) {
+	a, f, _, _ := agentAccount(t, map[string]func(map[string]any) any{
+		"list_events": func(args map[string]any) any {
+			return map[string]any{"accessRole": "owner", "events": []any{map[string]any{"id": "e1", "summary": "Zahnarzt",
+				"start": map[string]any{"dateTime": "2026-12-01T08:00:00Z"}, "end": map[string]any{"dateTime": "2026-12-01T09:00:00Z"}}}}
+		},
+	})
+	f.refused["list_calendars"] = "Cannot complete request because one or more calendars are restricted by DLP or grounding policies."
+	text := a.listEvents(map[string]any{"from": "2026-12-01", "to": "2026-12-01"}, tools.Context{})
+	if !strings.Contains(text, "Zahnarzt [id e1]") {
+		t.Errorf("main calendar's events missing:\n%s", text)
+	}
+	if args := f.last("list_events"); args == nil || args["calendarId"] != nil {
+		t.Errorf("list_events args %v", args)
+	}
+	if policyRefusal(errors.New("Error: Google calendar: HTTP 403")) {
+		t.Error("an ordinary error taken for a policy refusal")
 	}
 }
 

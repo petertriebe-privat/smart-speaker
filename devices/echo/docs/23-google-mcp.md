@@ -130,6 +130,15 @@ unchanged); only the backend changes.
   calendars of the list are read, hidden ones too; whether one is the user's own comes with its
   events (`accessRole` of `list_events`). The main calendar is read without `calendarId`; if it is
   listed again under its address its events are skipped as seen (key id + start).
+- **Calendars under a DLP or grounding policy:** since 2026-12-06 (at the latest) Google refuses
+  the whole `list_calendars` with the tool error "Cannot complete request because one or more
+  calendars are restricted by DLP or grounding policies", while `list_events` of the main calendar
+  (all event types) still answers. The refusal is not a login problem, so no login link went out,
+  and the whole calendar (agenda, affairs, `list_events`) failed. Since then the list goes over
+  REST while it is allowed (`GOOGLE_REST_UNTIL`), then the main calendar alone; the events stay
+  on MCP, a calendar whose `list_events` is refused is skipped (logged). Which calendar of the list
+  carries the policy is not known yet (a calendar shared from a Workspace with a DLP rule is
+  likely).
 - **IDs:** calendar ids are kept (`<calendar id>/<event id>`). To-do ids over MCP are
   `mcp:<list id>/<task id>`; ids from before the switch still go over REST while it is allowed, and
   the affairs' sync does not judge them (`TodoRefCurrent`), so the assistant's own to-dos made

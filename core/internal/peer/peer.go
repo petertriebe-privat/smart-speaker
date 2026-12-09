@@ -205,7 +205,7 @@ func (s *Service) heartbeat() {
 	primary, epoch := s.Primary, s.Epoch
 	s.mu.Unlock()
 	s.send(Message{Kind: "hb", State: state, Room: s.Room, Primary: primary, Epoch: epoch, Version: s.Version, Port: s.port + 1,
-		NoLead: s.NoLead})
+		NoLead: s.NoLead, Mobile: s.Mobile})
 }
 
 // SetRole: this device's role from now on (the heartbeats tell the others).

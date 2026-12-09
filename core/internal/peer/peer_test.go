@@ -145,6 +145,24 @@ func pair(t *testing.T) (*testPeer, *testPeer) {
 	return a, b
 }
 
+// The heartbeat carries the sender's flags: without Mobile the primary reported the phone missing
+// whenever it left the house (December 2026).
+func TestHeartbeatCarriesFlags(t *testing.T) {
+	a, b := pair(t)
+	a.Mobile, a.NoLead, a.Version = true, true, "abc1234"
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		a.heartbeat()
+		time.Sleep(50 * time.Millisecond)
+		if alive := b.Alive(); len(alive) == 1 && alive[0].Mobile && alive[0].NoLead && alive[0].Version == "abc1234" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("flags not received: %+v", b.Alive())
+		}
+	}
+}
+
 func TestTwoDevicesAgree(t *testing.T) {
 	a, b := pair(t)
 	a.level.Store(400)
