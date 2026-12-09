@@ -232,7 +232,8 @@ constexpr uint32_t MAIL_POLL_MS = 60000;            // inbox check between conve
 constexpr uint32_t MEMORY_IDLE_DELAY_MS = 2000;
 constexpr uint32_t MAIL_IDLE_DELAY_MS = 10000;
 constexpr uint32_t TASKS_IDLE_DELAY_MS = 15000;
-constexpr const char* TTS_MODEL = "gpt-4o-mini-tts-2025-12-15";
+constexpr const char* TTS_MODEL = "gpt-realtime-2.1-mini";
+constexpr const char* TTS_OPUS_MODEL = "gpt-audio-1.5";
 // Voice notes and the first words after the wake word (#106). On that evening's 9 first utterances
 // (28.10.2026): gpt-transcribe all right, gpt-4o-transcribe all, whisper-1 one wrong,
 // gpt-4o-mini-transcribe "Ich dann im Schlauchzimmer" for "Licht an im Schlafzimmer".

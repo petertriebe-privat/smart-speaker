@@ -28,7 +28,7 @@ int postForm(const char* path, const char* const* fields, const Upload& file, Ps
 // Error text for a failed post(): the API's message if there is one.
 String errorMessage(int status, const PsramSink& reply);
 
-// Text to speech in the assistant's voice (TTS_MODEL, LIVE_VOICE, TTS_INSTRUCTIONS). `format`: "pcm"
+// Standalone readback in the assistant's voice. `format`: "pcm" (Realtime)
 // (24 kHz PCM16) or "opus" (Ogg Opus, e.g. a Telegram voice note). Returns "" or an error text.
 String speech(const String& text, const char* format, PsramSink& audio);
 // Speech to text (TRANSCRIBE_MODEL, German). `filename` tells the format ("voice.ogg"). Returns
