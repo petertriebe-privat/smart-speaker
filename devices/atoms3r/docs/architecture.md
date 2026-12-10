@@ -41,6 +41,13 @@ Google services [google.md](google.md); for the planned Android app [mobile.md](
     Realtime request (`gpt-realtime-2.1-mini`); the response is 24 kHz mono PCM. This does not
     use the warmed GPT Live conversation. Messenger voice replies use Audio Chat Completions
     (`gpt-audio-1.5`) for Ogg Opus; an unusable voice reply falls back to the existing text path.
+    The speech WebSocket (`services/speech.cpp`) is a client on the worker's stack: two pitfalls
+    of the library, found on the device on 10.12.2026. The extra header must not end in `\r\n`
+    (the library adds it; an empty line ends the headers and the server closes at once), and the
+    client certificate must be given as `nullptr` (`beginSslWithClientKey`): the constructor
+    leaves it unset, garbage on the stack, and TLS failed with "X509 - The CRT/CRL/CSR format is
+    invalid". Measured: "Wie spät ist es?" from the intent to the spoken answer 5.3 s, most of it
+    the new TLS connection and the generation (the old Speech API ran on the kept connection).
   - GPT Live takes at most 1.2x real time in bursts of up to 5 s: `sendMicrophone` keeps a credit
     of `MIC_BURST_MS`, refilled at 1.1x.
   - Measured with the serial test `~<sentence>` (the TTS speaks it, fed in real time as the first

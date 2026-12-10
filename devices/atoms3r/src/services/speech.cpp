@@ -55,7 +55,9 @@ String pcmSpeech(const String& text, PsramSink& audio)
     bool started = false;
     bool fragmented = false;
     PsramSink fragments(MAX_EVENT_BYTES);
-    const String auth = String("Authorization: Bearer ") + OPENAI_API_KEY + "\r\n";
+    // No "\r\n" at the end: the library adds it, and an empty line would end the headers there
+    // (the Upgrade headers after it lost: the server closed at once, 10.12.2026).
+    const String auth = String("Authorization: Bearer ") + OPENAI_API_KEY;
     const String path = String("/v1/realtime?model=") + TTS_MODEL;
     WebSocketsClient ws;
     auto handleEvent = [&](const uint8_t* payload, size_t length) {
@@ -126,12 +128,16 @@ String pcmSpeech(const String& text, PsramSink& audio)
             case WStype_ERROR:
             case WStype_DISCONNECTED:
                 failure = "speech connection closed";
+                if (length) failure += " (" + String(reinterpret_cast<const char*>(payload), length) + ")";
                 break;
             default:
                 break;
         }
     });
-    ws.beginSslWithCA("api.openai.com", 443, path.c_str(), CA_CERTS, "");
+    // With no client certificate given explicitly: the library's constructor leaves _client_cert
+    // and _client_key unset, which on the stack (unlike GPT Live's global client) is garbage that
+    // TLS tried to parse ("X509 - The CRT/CRL/CSR format is invalid", 10.12.2026).
+    ws.beginSslWithClientKey("api.openai.com", 443, path.c_str(), CA_CERTS, nullptr, nullptr, "");
     ws.setExtraHeaders(auth.c_str());
     ws.setReconnectInterval(SPEECH_TIMEOUT_MS);
     const uint32_t begin = millis();
