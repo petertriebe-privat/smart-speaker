@@ -139,6 +139,18 @@ unchanged); only the backend changes.
   on MCP, a calendar whose `list_events` is refused is skipped (logged). Which calendar of the list
   carries the policy is not known yet (a calendar shared from a Workspace with a DLP rule is
   likely).
+- **Daily limit:** an MCP server takes 5000 `tools/call` requests per day, project and product
+  (Standard Tier, from midnight Pacific Time = 09:00 in Germany; refused calls count, too). The
+  calendar hit it every afternoon from 2026-12-10 (HTTP 429, "Daily Free Requests"): each of six
+  devices read every calendar every 5 minutes, about 115 requests an hour per device (measured
+  2026-12-15: 828 and 917 from 09:00 to 16:20 on two Echos), and four calendars under a policy
+  were refused at every fetch. Since then only the primary fetches the agenda
+  (`agenda.json` in its state, the others read it from the mirror, and fetch themselves only when
+  it is older than their interval plus 10 minutes or after a change of their own); a calendar
+  refused by a policy is left out for 6 hours; and once the limit is reached the server is not asked
+  again before the reset: REST serves instead while it is allowed (`ErrDailyLimit`,
+  `RESTInstead`), but not for the to-dos, whose ids differ. Expected: about 2000 calendar requests
+  a day. Raising the limit needs the paid Scaled Tier.
 - **IDs:** calendar ids are kept (`<calendar id>/<event id>`). To-do ids over MCP are
   `mcp:<list id>/<task id>`; ids from before the switch still go over REST while it is allowed, and
   the affairs' sync does not judge them (`TodoRefCurrent`), so the assistant's own to-dos made

@@ -25,6 +25,8 @@ type fakeMCP struct {
 	bearers  []string
 	approval map[string]bool   // tools answered as Google does when it wants the user's approval
 	refused  map[string]string // tools answered with this tool error (isError)
+	limited  string            // this tool's answer: the daily limit is used up
+	policy   string            // list_events of this calendar is refused by a policy
 }
 
 type fakeCall struct {
@@ -62,7 +64,18 @@ func (f *fakeMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h := f.handlers[req.Params.Name]
 		approval := f.approval[req.Params.Name]
 		refused := f.refused[req.Params.Name]
+		limited := f.limited == req.Params.Name
+		if id, _ := req.Params.Arguments["calendarId"].(string); f.policy != "" && id == f.policy {
+			refused = "Cannot complete request because one or more calendars are restricted by DLP or grounding policies."
+		}
 		f.mu.Unlock()
+		if limited { // as calendarmcp answered on 2026-12-15
+			w.WriteHeader(429)
+			w.Write([]byte(`{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"Quota exceeded for quota metric ` +
+				`'Daily Free Requests' and limit 'Requests per day' of service 'calendarmcp.googleapis.com' for consumer ` +
+				`'project_number:1'.","type":"text"}],"isError":true}}`))
+			return
+		}
 		if refused != "" {
 			result = map[string]any{"isError": true, "content": []any{map[string]any{"type": "text", "text": refused}}}
 			break
@@ -254,6 +267,61 @@ func TestCalendarListRefusedByPolicy(t *testing.T) {
 	}
 	if policyRefusal(errors.New("Error: Google calendar: HTTP 403")) {
 		t.Error("an ordinary error taken for a policy refusal")
+	}
+}
+
+// The daily limit of Google's MCP server: told once, then the calendar is read over REST without
+// asking the server again; after GOOGLE_REST_UNTIL the error names the limit.
+func TestDailyLimit(t *testing.T) {
+	if !restAllowed(time.Now()) {
+		t.Skip("after GOOGLE_REST_UNTIL")
+	}
+	a, f, _, drive := agentAccount(t, map[string]func(map[string]any) any{
+		"list_calendars": func(map[string]any) any { return map[string]any{"calendars": []any{}} },
+	})
+	f.limited = "list_events"
+	for range 2 {
+		if _, err := a.Events(time.Now(), time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(f.calls) != 2 { // list_calendars and one list_events
+		t.Errorf("calls %v", f.calls)
+	}
+	if got := strings.Join(drive.other, ", "); strings.Count(got, "/calendar/v3/calendars/primary/events") != 2 {
+		t.Errorf("REST calls %s", got)
+	}
+	if err := a.ws.limitReached("calendar"); !errors.Is(err, ErrDailyLimit) {
+		t.Errorf("limit: %v", err)
+	}
+	if a.ws.limitReached("tasks") != nil {
+		t.Error("the limit is per product")
+	}
+	if dailyLimit("Quota exceeded for quota metric 'Queries' and limit 'Queries per minute per user'") {
+		t.Error("a limit per minute taken for the daily one")
+	}
+	reset := quotaReset(time.Date(2026, 12, 15, 15, 22, 0, 0, time.UTC))
+	if !reset.Equal(time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)) {
+		t.Errorf("reset %v", reset)
+	}
+}
+
+// A calendar a policy keeps from AI agents is asked once, not at every fetch.
+func TestRefusedCalendarLeftOut(t *testing.T) {
+	a, f, _, _ := agentAccount(t, map[string]func(map[string]any) any{
+		"list_calendars": func(map[string]any) any {
+			return map[string]any{"calendars": []any{map[string]any{"id": "school", "summary": "Schule"}}}
+		},
+		"list_events": func(map[string]any) any { return map[string]any{"events": []any{}} },
+	})
+	f.policy = "school"
+	for range 3 {
+		if _, err := a.Events(time.Now(), time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(f.calls) != 5 { // the list, the main calendar three times, the refused one once
+		t.Errorf("calls %v", f.calls)
 	}
 }
 

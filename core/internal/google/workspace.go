@@ -78,7 +78,46 @@ type Workspace struct {
 	endpoints map[string]string
 	mu        sync.Mutex
 	clients   map[string]*product
-	approval  map[string]bool // "product tool": the server wants the user's approval (ErrNeedsApproval)
+	approval  map[string]bool      // "product tool": the server wants the user's approval (ErrNeedsApproval)
+	spent     map[string]time.Time // product -> when its daily limit starts anew (ErrDailyLimit)
+}
+
+// ErrDailyLimit: the product's MCP server takes 5000 tools/call requests a day and Cloud project
+// (Standard Tier, refused ones included, from midnight Pacific Time) and these are used up
+// (HTTP 429, seen every afternoon from 2026-12-10). Nothing was done; the product is not asked
+// again before the reset, and goes over REST, which has no such limit, while that is allowed.
+var ErrDailyLimit = errors.New("Error: Google's daily request limit for the assistant is used up")
+
+// dailyLimit: the server's answer says so (a limit per minute passes by itself).
+func dailyLimit(text string) bool {
+	return strings.Contains(text, "Quota exceeded") && strings.Contains(text, "per day")
+}
+
+// quotaReset: the next midnight Pacific Time. Without daylight saving (the devices may lack the
+// time zone data): in summer an hour late.
+func quotaReset(now time.Time) time.Time {
+	p := now.In(time.FixedZone("PST", -8*3600))
+	return time.Date(p.Year(), p.Month(), p.Day()+1, 0, 0, 0, 0, p.Location())
+}
+
+func (w *Workspace) limitReached(productName string) error {
+	w.mu.Lock()
+	until := w.spent[productName]
+	w.mu.Unlock()
+	if !time.Now().Before(until) {
+		return nil
+	}
+	return fmt.Errorf("%w (Google %s, until %s)", ErrDailyLimit, productName, until.In(time.Local).Format("15:04"))
+}
+
+func (w *Workspace) limitHit(productName string) error {
+	until := quotaReset(time.Now())
+	log.Printf("[Google] MCP %s: the daily limit is used up, not asked again before %s", productName,
+		until.In(time.Local).Format("2006-01-02 15:04"))
+	w.mu.Lock()
+	w.spent[productName] = until
+	w.mu.Unlock()
+	return w.limitReached(productName)
 }
 
 // ErrNeedsApproval: Google's MCP server refused the tool without doing anything, as it wants the
@@ -91,9 +130,10 @@ type Workspace struct {
 var ErrNeedsApproval = errors.New("Error: Google wants the user to approve this in a browser, " +
 	"which the assistant cannot do here; tell the user to do it in the Google app")
 
-// RESTInstead: err is ErrNeedsApproval and the REST APIs may still serve the feature.
+// RESTInstead: the MCP server refused without doing anything (ErrNeedsApproval, ErrDailyLimit) and
+// the REST APIs may still serve the feature.
 func RESTInstead(err error) bool {
-	return errors.Is(err, ErrNeedsApproval) && restAllowed(time.Now())
+	return (errors.Is(err, ErrNeedsApproval) || errors.Is(err, ErrDailyLimit)) && restAllowed(time.Now())
 }
 
 func (w *Workspace) needsApproval(productName, tool string) bool {
@@ -108,7 +148,8 @@ type product struct {
 }
 
 func newWorkspace(login *Account) *Workspace {
-	return &Workspace{login: login, endpoints: mcpEndpoints, clients: map[string]*product{}, approval: map[string]bool{}}
+	return &Workspace{login: login, endpoints: mcpEndpoints, clients: map[string]*product{},
+		approval: map[string]bool{}, spent: map[string]time.Time{}}
 }
 
 // Token: the agent login's access token, refreshed shortly before it expires (shared by all
@@ -148,6 +189,9 @@ func (w *Workspace) Call(ctx context.Context, productName, tool string, args map
 	if w.needsApproval(productName, tool) {
 		return nil, ErrNeedsApproval
 	}
+	if err := w.limitReached(productName); err != nil {
+		return nil, err
+	}
 	p, err := w.product(productName)
 	if err != nil {
 		return nil, err
@@ -161,6 +205,9 @@ func (w *Workspace) Call(ctx context.Context, productName, tool string, args map
 		w.approval[productName+" "+tool] = true
 		w.mu.Unlock()
 		return nil, ErrNeedsApproval
+	}
+	if err != nil && dailyLimit(err.Error()) || err == nil && r.IsError && dailyLimit(r.Text) {
+		return nil, w.limitHit(productName)
 	}
 	if err != nil {
 		if i := strings.Index(err.Error(), "Error: "); i >= 0 { // the login's own texts (maybe behind "initialize: ")
@@ -200,10 +247,10 @@ func restAllowed(now time.Time) bool {
 }
 
 // workspaceFor: workspace, but nil (REST) for a feature whose tool wants the user's approval
-// (ErrNeedsApproval) while REST is allowed.
+// (ErrNeedsApproval) or whose product's daily limit is used up, while REST is allowed.
 func (a *Account) workspaceFor(productName, tool string) (*Workspace, error) {
 	ws, err := a.workspace()
-	if ws != nil && ws.needsApproval(productName, tool) && restAllowed(time.Now()) {
+	if ws != nil && (ws.needsApproval(productName, tool) || ws.limitReached(productName) != nil) && restAllowed(time.Now()) {
 		return nil, nil
 	}
 	return ws, err

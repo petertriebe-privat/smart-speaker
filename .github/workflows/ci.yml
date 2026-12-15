@@ -73,7 +73,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: core/go.mod
+          # the newest patch release, not go.mod's: a fixed hole in the standard library made
+          # govulncheck fail every pull request until somebody raised go.mod
+          go-version: '1.26.x'
+          check-latest: true
           cache-dependency-path: core/go.sum
       - name: prompts.json made from shared/prompts
         run: |
