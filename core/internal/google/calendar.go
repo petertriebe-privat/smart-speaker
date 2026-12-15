@@ -1,6 +1,7 @@
 package google
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -22,6 +23,7 @@ const (
 	calendarHost  = "https://www.googleapis.com"
 	maxEvents     = 50 // per calendar and call
 	calendarsKept = 10 * time.Minute
+	refusedKept   = 6 * time.Hour // every refused request counts in Google's daily limit, too
 	maxFreeSlots  = 20
 	badDate       = "Error: date/end_date as YYYY-MM-DD (until 2037), time as HH:MM or \"\" for all day"
 )
@@ -37,6 +39,8 @@ type calendarState struct {
 	cache []calendar
 	at    time.Time
 	own   map[string]bool // MCP: calendar id -> the user's own (from list_events' accessRole)
+	// refused: calendar id -> until when a calendar kept from AI agents by a policy is left out
+	refused map[string]time.Time
 }
 
 func eventsPath(calendarID string) string {
@@ -53,7 +57,7 @@ func (a *Account) calendars() ([]calendar, error) {
 		return out, nil
 	}
 	a.cal.mu.Unlock()
-	ws, err := a.workspace()
+	ws, err := a.workspaceFor("calendar", "list_calendars")
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +66,9 @@ func (a *Account) calendars() ([]calendar, error) {
 		if err == nil {
 			a.keepCalendars(out)
 			return out, nil
+		}
+		if RESTInstead(err) {
+			return a.restCalendars()
 		}
 		if !policyRefusal(err) {
 			return nil, err
@@ -88,6 +95,22 @@ func (a *Account) calendars() ([]calendar, error) {
 // whose owner keeps it from AI agents), not for the login.
 func policyRefusal(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "restricted by DLP or grounding policies")
+}
+
+// leftOut: a policy refused this calendar's events a short while ago.
+func (a *Account) leftOut(c calendar) bool {
+	a.cal.mu.Lock()
+	defer a.cal.mu.Unlock()
+	return !c.Primary && time.Now().Before(a.cal.refused[c.ID])
+}
+
+func (a *Account) leaveOut(c calendar) {
+	a.cal.mu.Lock()
+	defer a.cal.mu.Unlock()
+	if a.cal.refused == nil {
+		a.cal.refused = map[string]time.Time{}
+	}
+	a.cal.refused[c.ID] = time.Now().Add(refusedKept)
 }
 
 func (a *Account) keepCalendars(out []calendar) {
@@ -304,12 +327,25 @@ func (a *Account) forEachEvent(start, end time.Time, query string, found func(ev
 	if err != nil {
 		return false, err
 	}
-	if ws, err := a.workspace(); err != nil {
+	if ws, err := a.workspaceFor("calendar", "list_events"); err != nil {
 		return false, err
 	} else if ws != nil {
-		return a.mcpForEachEvent(ws, all, start, end, query, maxEvents, found)
+		// handed on at the end: when the daily limit ends it half way, REST reads all of them
+		var calls []func()
+		more, err := a.mcpForEachEvent(ws, all, start, end, query, maxEvents, func(event map[string]any, c calendar) {
+			calls = append(calls, func() { found(event, c) })
+		})
+		if !RESTInstead(err) {
+			for _, call := range calls {
+				call()
+			}
+			return more, err
+		}
 	}
 	for _, c := range all {
+		if a.leftOut(c) {
+			continue
+		}
 		path := fmt.Sprintf("%s?singleEvents=true&orderBy=startTime&maxResults=%d&timeZone=%s&timeMin=%s&timeMax=%s&fields=%s",
 			eventsPath(c.ID), maxEvents, enc(prompts.Text("CALENDAR_TIMEZONE")), enc(utcStamp(start)), enc(utcStamp(end)),
 			enc("items(id,summary,location,description,start,end,recurringEventId,transparency,"+
@@ -538,6 +574,9 @@ func (a *Account) fetchEvent(id, tool string) (map[string]any, error) {
 		return nil, err
 	} else if ws != nil {
 		event, err := mcpGet(ws, id)
+		if errors.Is(err, ErrDailyLimit) && restAllowed(time.Now()) {
+			return a.fetchEvent(id, tool) // now over REST (workspaceFor)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -687,7 +726,7 @@ type interval struct{ start, end time.Time }
 
 // findFreeTime: gaps of at least duration_minutes between earliest and latest each day, counting
 // only the events that block the user's time (blocking).
-func (a *Account) findFreeTime(args map[string]any, _ tools.Context) string {
+func (a *Account) findFreeTime(args map[string]any, tc tools.Context) string {
 	if !synced() {
 		return noClock
 	}
@@ -730,18 +769,26 @@ func (a *Account) findFreeTime(args map[string]any, _ tools.Context) string {
 	if err != nil {
 		return err.Error()
 	}
-	ws, err := a.workspace()
+	ws, err := a.workspaceFor("calendar", "list_events")
 	if err != nil {
 		return err.Error()
 	}
 	var busy []interval
 	for _, c := range all {
+		if a.leftOut(c) {
+			continue
+		}
 		var items []any
 		if ws != nil { // whether a calendar is the user's own comes with its events
 			events, _, err := a.mcpEvents(ws, &c, first, addDays(last, 1), "", 250)
-			if err != nil && c.Primary {
+			if RESTInstead(err) {
+				return a.findFreeTime(args, tc) // the daily limit: all of it over REST (workspaceFor)
+			} else if err != nil && (c.Primary || errors.Is(err, ErrDailyLimit)) {
 				return err.Error()
 			} else if err != nil {
+				if policyRefusal(err) {
+					a.leaveOut(c)
+				}
 				continue // a broken subscription blocks nothing
 			}
 			for _, event := range events {

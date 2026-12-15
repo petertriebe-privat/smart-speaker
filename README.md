@@ -298,7 +298,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   switched off the release as soon as it is back, and reports it all in Telegram
   (`services/deployer`; the release workflow lives in the owner's private repository, so
   nothing in this public one can reach the home network). Every device reports its version and
-  commit (`ctl status`, Home Assistant).
+  commit (`ctl status`, Home Assistant). At night a development release is made by itself when
+  `main` has something new and is green; Dependabot's updates are merged once their checks pass.
   The server agent reads every Echo's status, logs and errors for the analysis, only reading and through the
   Pi (`ssh jarvis-diag`, skill `jarvis`) *(Echo)*. The Fire TV app is built and installed on every
   stick the same way, as an update that keeps its setup.

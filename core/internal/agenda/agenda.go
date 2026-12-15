@@ -63,6 +63,11 @@ type Agenda struct {
 	Busy    func() bool   // a conversation is open: fetching waits
 	Every   time.Duration // between fetches; 0 = AGENDA_POLL_MS (the phone fetches less, its battery)
 	Affairs Affairs
+	// Publish: this device (the primary) keeps each fetch in SharedFile for the others.
+	Publish bool
+	// Shared: the primary's fetch as this device has it (its mirror), nil on the primary. Every
+	// device polling by itself used up Google's daily limit (5000 requests a day and project).
+	Shared func() []byte
 	// OnChange: a fetch found the events or to-dos changed (the initiative looks at once).
 	OnChange func()
 	// Prefer: the reader's value of a preference today from their rules (package prefer: what is
@@ -161,11 +166,45 @@ func (a *Agenda) Run() {
 	}
 }
 
+// SharedFile in the state directory: the primary's last fetch, which the mirror carries.
+const SharedFile = "agenda.json"
+
+type fetch struct {
+	At     time.Time
+	Events []google.Event
+	Todos  []google.Todo
+}
+
+// every: the time between two fetches.
+func (a *Agenda) every() time.Duration {
+	if a.Every > 0 {
+		return a.Every
+	}
+	// The Echo fetches more often than the M5 (AGENDA_REFRESH_MS, one TLS connection there): an
+	// appointment moved on the phone reaches the initiative within minutes (#82).
+	return time.Duration(prompts.Int("AGENDA_POLL_MS", 300000)) * time.Millisecond
+}
+
+// shared: the primary's fetch while it is recent; nil: this device fetches by itself (no primary,
+// an older version there, its Google login broken).
+func (a *Agenda) shared(now time.Time) *fetch {
+	if a.Shared == nil {
+		return nil
+	}
+	var f fetch
+	if json.Unmarshal(a.Shared(), &f) != nil || f.At.Format("2006-01-02") != now.Format("2006-01-02") ||
+		now.Sub(f.At) > a.every()+10*time.Minute || f.At.After(now.Add(time.Minute)) {
+		return nil
+	}
+	return &f
+}
+
 func (a *Agenda) refresh() {
 	if !netx.TimeSynced || (a.Busy != nil && a.Busy()) || !a.Google.Configured() {
 		return
 	}
 	a.mu.Lock()
+	dirty := a.dirty
 	newDay := a.fetched && a.fetchedDay != today()
 	due := a.dirty || newDay || time.Now().After(a.nextAt)
 	a.mu.Unlock()
@@ -174,10 +213,34 @@ func (a *Agenda) refresh() {
 	}
 	now := time.Now()
 	started := now
-	events, err := a.Google.Events(day(now, 0), day(now, 2))
+	var events []google.Event
 	var todos []google.Todo
-	if err == nil {
-		todos, err = a.Google.DueTodos(day(now, 1).Format("2006-01-02"))
+	var err error
+	var from *fetch
+	if !dirty { // a change made here is not in the primary's fetch yet
+		from = a.shared(now)
+	}
+	if from != nil {
+		a.mu.Lock()
+		old := a.fetched && !from.At.After(a.fetchedAt)
+		if old { // nothing newer than what is here: look again soon
+			a.nextAt = now.Add(time.Minute)
+		}
+		a.mu.Unlock()
+		if old {
+			return
+		}
+		events, todos = from.Events, from.Todos
+	} else {
+		events, err = a.Google.Events(day(now, 0), day(now, 2))
+		if err == nil {
+			todos, err = a.Google.DueTodos(day(now, 1).Format("2006-01-02"))
+		}
+		if err == nil && a.Publish {
+			if err := store.SaveJSON(SharedFile, fetch{now, events, todos}); err != nil {
+				log.Printf("[Agenda] %v", err)
+			}
+		}
 	}
 	var fresh []item
 	if err == nil {
@@ -213,14 +276,14 @@ func (a *Agenda) refresh() {
 	// the first fetch counts as a change: the initiative's first pass ran before it (24.10.2026)
 	changed := !a.fetched || signature(a.items) != signature(fresh)
 	a.items, a.fetched, a.fetchedAt = fresh, true, now
-	// The Echo fetches more often than the M5 (AGENDA_REFRESH_MS, one TLS connection there): an
-	// appointment moved on the phone reaches the initiative within minutes (#82).
-	every := time.Duration(prompts.Int("AGENDA_POLL_MS", 300000)) * time.Millisecond
-	if a.Every > 0 {
-		every = a.Every
+	if from != nil {
+		a.fetchedAt = from.At
+		a.nextAt = now.Add(time.Minute) // the mirror is a local file
+		log.Printf("[Agenda] %d events, %d to-dos due (from the primary, %s)", len(events), len(todos), from.At.Format("15:04"))
+	} else {
+		a.nextAt = time.Now().Add(a.every())
+		log.Printf("[Agenda] %d events, %d to-dos due (%d ms)", len(events), len(todos), time.Since(started).Milliseconds())
 	}
-	a.nextAt = time.Now().Add(every)
-	log.Printf("[Agenda] %d events, %d to-dos due (%d ms)", len(events), len(todos), time.Since(started).Milliseconds())
 	if changed && a.OnChange != nil {
 		go a.OnChange()
 	}

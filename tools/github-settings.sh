@@ -20,7 +20,13 @@ gh api -X PATCH "repos/$repo" \
 
 # The default branch: no deletion, no force push; changes by pull request with "ci-ok" passed
 # (the check of the GitHub Actions app, 15368) and one code owner's approval, given again after a
-# new push. The admin role (5) bypasses the rules: the owner's own pushes and merges.
+# new push. The admin role (5) bypasses the rules: the owner's own pushes and merges. With
+# RELEASE_APP_ID the release app does, too, for pull requests only: it merges Dependabot's updates
+# once their checks are green (dependabot-merge in the private deploy repository). Without
+# RELEASE_APP_ID running this again takes that away.
+app_bypass=
+[ -z "${RELEASE_APP_ID:-}" ] ||
+  app_bypass=", {\"actor_id\": $RELEASE_APP_ID, \"actor_type\": \"Integration\", \"bypass_mode\": \"pull_request\"}"
 body=$(mktemp)
 trap 'rm -f "$body"' EXIT
 cat >"$body" <<JSON
@@ -29,7 +35,7 @@ cat >"$body" <<JSON
   "target": "branch",
   "enforcement": "active",
   "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
-  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}$app_bypass],
   "rules": [
     {"type": "deletion"},
     {"type": "non_fast_forward"},
