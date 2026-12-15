@@ -4,7 +4,8 @@
 #   devices/android/tools/install_phone.sh [serial] [--room <name>] [--name <name>] [--device <name>]
 #
 # --device: the phone's certificate from services/home-gateway/make_certs.sh: the house's services
-# then go over the home gateway, at home and away (mobile data) alike.
+# then go over the home gateway, at home and away (mobile data) alike. An update without --device
+# keeps the way home the phone has.
 #
 # The phone runs a Jarvis of its own (core/ for arm64, board phone), never the household's
 # primary. Its screen is called "Handy" unless --room names it otherwise (the topic of its cards,
@@ -77,6 +78,16 @@ if [ -n "$device" ]; then
         MSYS_NO_PATHCONV=1 $adb push "$(cygpath -w "$gateway/$src" 2>/dev/null || echo "$gateway/$src")" /data/local/tmp/jarvis-$dst >/dev/null
         MSYS_NO_PATHCONV=1 $adb shell "cat /data/local/tmp/jarvis-$dst | run-as $pkg sh -c 'mkdir -p files/state/home && cat > files/state/home/$dst && chmod 600 files/state/home/$dst'; rm /data/local/tmp/jarvis-$dst"
     done
+else
+    # The secrets below replace the phone's: without its HOME_ENDPOINTS an update cut the phone off
+    # from the primary outside the LAN (10.12.2026).
+    endpoints=$(MSYS_NO_PATHCONV=1 $adb exec-out run-as $pkg cat files/secrets.json 2>/dev/null |
+        python -I -c "import json,sys; print(json.load(sys.stdin).get('HOME_ENDPOINTS', ''))" 2>/dev/null | tr -d '\r') || endpoints=
+    if [ -n "$endpoints" ]; then
+        echo "the way home (home gateway) stays as it is on the phone"
+    else
+        echo "WARNING: no way home: away from the LAN the phone reaches neither the primary nor Home Assistant (--device <name>)" >&2
+    fi
 fi
 tmp=$(mktemp)
 tmp_w=$(cygpath -w "$tmp" 2>/dev/null || echo "$tmp")

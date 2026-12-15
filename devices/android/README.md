@@ -146,6 +146,9 @@ devices/android/tools/install_phone.sh [serial] [--room <name>] [--name <name>] 
 ```
 
 `--device` pushes the phone's certificate for the way home (`services/home-gateway/make_certs.sh`).
+An update without it keeps the way home the phone has, and warns when there is none: then the phone
+reaches the primary (timers, tasks, to-dos, memory) and Home Assistant only in the LAN, which happened
+from 2026-12-10 to 2026-12-15 after an update that dropped it.
 From a worktree without `local/` the environment names another checkout's files:
 `JARVIS_SECRETS` (its `secrets.json`), `HOME_GATEWAY_LOCAL` (its `home-gateway` folder),
 `JARVIS_WAKEMODEL` (a folder with the household's wake word model; default `local/wakeword`).
