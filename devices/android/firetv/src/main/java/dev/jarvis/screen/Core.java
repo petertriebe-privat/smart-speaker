@@ -96,7 +96,7 @@ final class Core {
         s.put("memory_limit_mb", 320);
         // push to talk: the Realtime API, billed by tokens (core/internal/live/realtime.go); Home
         // Assistant's select "Sprachmodell" on the device overrides it (ha.json)
-        s.put("realtime_model", "gpt-realtime-mini"); // "text": speech to text and back (core: tvturn.go), slower
+        s.put("realtime_model", "gpt-realtime-2.1-mini"); // "text": speech to text and back (core: tvturn.go), slower
         try (FileOutputStream out = new FileOutputStream(new File(files, "settings.json"))) {
             out.write(s.toString(1).getBytes(StandardCharsets.UTF_8));
         }

@@ -15,7 +15,7 @@ import (
 )
 
 // Realtime (#108): a session may talk to OpenAI's Realtime API instead of GPT Live
-// (Options.Realtime = the model, e.g. gpt-realtime-2.1 or gpt-realtime-mini). Made for push to
+// (Options.Realtime = the model, e.g. gpt-realtime-2.1 or gpt-realtime-2.1-mini). Made for push to
 // talk (the Fire TV's remote): billed by tokens, not by the open minute, so silence costs nothing
 // and the session may stay open for follow-up questions; turn based, the user's turn ends when
 // the key is let go (PushToTalk), no server voice detection.

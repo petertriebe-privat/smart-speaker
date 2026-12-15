@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"echo-assistant/internal/board"
 )
 
 func quote(s string) string {
@@ -68,3 +70,66 @@ func TestDeviceFileOverrides(t *testing.T) {
 		t.Fatal("a broken device.json must not be ignored")
 	}
 }
+
+// A Fire TV APK regenerates settings.json on startup; older device and HA files
+// can override that new default. Only the effective old ID should be migrated.
+func TestFireTVRealtimeModelOverrides(t *testing.T) {
+	previous := board.FireTV
+	t.Cleanup(func() { board.FireTV = previous })
+
+	const old = "gpt-realtime-mini"
+	const newModel = "gpt-realtime-2.1-mini"
+	tests := []struct {
+		name   string
+		base   string
+		device string
+		ha     *string
+		fireTV bool
+		want   string
+	}{
+		{"new install", newModel, "", nil, true, newModel},
+		{"legacy generated settings", old, "", nil, true, newModel},
+		{"legacy device override", newModel, old, nil, true, newModel},
+		{"legacy HA override", newModel, "gpt-realtime-2.1", ptr(old), true, newModel},
+		{"HA full model wins", newModel, old, ptr("gpt-realtime-2.1"), true, "gpt-realtime-2.1"},
+		{"HA text mode wins", newModel, old, ptr("text"), true, "text"},
+		{"HA GPT Live wins", newModel, old, ptr(""), true, ""},
+		{"device full model preserved", newModel, "gpt-realtime-2.1", nil, true, "gpt-realtime-2.1"},
+		{"non-Fire TV unchanged", old, "", nil, false, old},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			board.FireTV = tt.fireTV
+			dir := t.TempDir()
+			secrets := filepath.Join(dir, "secrets.json")
+			settings := filepath.Join(dir, "settings.json")
+			write(t, secrets, `{"OPENAI_API_KEY":"test"}`)
+			write(t, settings, `{"state_dir":`+quote(dir)+`,"realtime_model":`+quote(tt.base)+`}`)
+			if tt.device != "" {
+				write(t, filepath.Join(dir, DeviceFile), `{"realtime_model":`+quote(tt.device)+`}`)
+			}
+			if tt.ha != nil {
+				if err := SaveHA(dir, HAValues{RealtimeModel: tt.ha}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 {
+				cfg, err := Load(secrets, settings)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := cfg.Settings.RealtimeModel; got != tt.want {
+					t.Fatalf("RealtimeModel = %q, want %q", got, tt.want)
+				}
+			}
+			if tt.ha != nil {
+				saved := LoadHA(dir).RealtimeModel
+				if saved == nil || *saved != *tt.ha {
+					t.Fatal("Load changed the saved Home Assistant selection")
+				}
+			}
+		})
+	}
+}
+
+func ptr(s string) *string { return &s }

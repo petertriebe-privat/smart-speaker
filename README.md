@@ -228,7 +228,7 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   the speaker, continued with the remote): "was steht da beim Donnerstag?" needs no new search.
 - An assistant of its own on a Fire TV stick *(Fire TV)*: the same program as on the Echos runs in the
   app; hold the remote's microphone key and talk, it answers from the TV (Realtime API,
-  `gpt-realtime-mini`, other voice models selectable in Home Assistant) and shows every answer
+  `gpt-realtime-2.1-mini`, other voice models selectable in Home Assistant) and shows every answer
   with content on the screen; joins the Echos (peer link, Home Assistant device) or works without
   them; Fire TV's Alexa can be switched off. The stick keeps itself working after a restart
   (Alexa's voice app off again, the microphone granted, over Home Assistant's ADB), and the
