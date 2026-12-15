@@ -204,6 +204,12 @@ func (d *device) setupServices() {
 		if board.Phone {
 			s.agenda.Every = phoneQuietEvery // its battery (phoneboard.go)
 		}
+		if s.agenda.Publish = primary; !primary { // one device asks Google, the others read its mirror
+			s.agenda.Shared = func() []byte {
+				data, _ := os.ReadFile(filepath.Join(d.cfg.Settings.StateDir, mirrorDir, agenda.SharedFile))
+				return data
+			}
+		}
 		s.agenda.Prefer = func(reader, what string, start int) int {
 			if what == "urgent" {
 				return s.prefs.Minutes(reader, what, []int{5, 10, 15, 20, 30, 45, 60}, start)

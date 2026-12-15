@@ -1,6 +1,7 @@
 package google
 
 import (
+	"errors"
 	"log"
 	"time"
 
@@ -104,15 +105,21 @@ func (a *Account) mcpEvents(ws *Workspace, c *calendar, start, end time.Time, qu
 
 // mcpForEachEvent: forEachEvent over the MCP server. An event seen in an earlier calendar is
 // skipped (the main calendar under its address, an invitation in two calendars). An error only if
-// the main calendar failed.
+// the main calendar failed or the daily limit is used up.
 func (a *Account) mcpForEachEvent(ws *Workspace, all []calendar, start, end time.Time, query string, size int,
 	found func(event map[string]any, c calendar)) (more bool, err error) {
 	seen := map[string]bool{}
 	for _, c := range all {
+		if a.leftOut(c) {
+			continue
+		}
 		events, cut, err := a.mcpEvents(ws, &c, start, end, query, size)
 		if err != nil {
-			if c.Primary {
+			if c.Primary || errors.Is(err, ErrDailyLimit) {
 				return false, err
+			}
+			if policyRefusal(err) {
+				a.leaveOut(c)
 			}
 			log.Printf("[Google] calendar %s: %v", c.Label, err)
 			continue // a broken subscription must not hide the rest

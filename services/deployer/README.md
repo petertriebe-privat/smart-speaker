@@ -22,6 +22,13 @@ Telegram ◀── "Neue Version v1.2.0 aktiv auf dot-dev, echo-dev, echo2"
              "echo2: v1.2.0 nachgeholt (lief v1.1.0)", "fehlgeschlagen …, zurückgerollt auf v1.1.0"
 ```
 
+Two workflows of the private repository work without anybody: **nightly** makes a dev release at
+night when something the devices run has changed on `main` and its CI is green (the same
+`deploy` workflow, so signed, checked and rolled back the same way), and **dependabot-merge**
+merges Dependabot's pull requests whose checks are all green, through the release app (its bypass
+for pull requests: `RELEASE_APP_ID=<id> tools/github-settings.sh`). A `rel` release stays the
+owner's `promote`.
+
 ## Versions and channels
 
 - Tags `vMAJOR.MINOR.PATCH` (the patch number is the service pack). Two channels: **rel**, a

@@ -1,11 +1,13 @@
 package agenda
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"echo-assistant/internal/affairs"
+	"echo-assistant/internal/google"
 	"echo-assistant/internal/netx"
 	"echo-assistant/internal/store"
 )
@@ -132,5 +134,41 @@ func TestSettledAndQuiet(t *testing.T) {
 	}
 	if got := a.Closing("speaker", ""); got != "" {
 		t.Fatalf("closing while quiet: %s", got)
+	}
+}
+
+// A device that is not the primary takes the primary's fetch while it is recent, never an older
+// one than its own, and asks Google itself without one.
+func TestSharedFetch(t *testing.T) {
+	a, _, _ := testAgenda(t)
+	now := time.Now()
+	if now.Hour() == 0 {
+		t.Skip("the fetches of this test are from before midnight")
+	}
+	a.Google = google.New(google.Credentials{ClientID: "c", ClientSecret: "s", RefreshToken: "r"})
+	a.items, a.fetched, a.fetchedAt, a.nextAt = nil, false, time.Time{}, time.Time{}
+	var data []byte
+	a.Shared = func() []byte { return data }
+	give := func(at time.Time, title string) {
+		data, _ = json.Marshal(fetch{at, []google.Event{{ID: "primary/e", Title: title, Line: title,
+			Start: now.Add(time.Hour), End: now.Add(2 * time.Hour)}}, nil})
+	}
+	if a.shared(now) != nil {
+		t.Error("no mirror yet")
+	}
+	give(now.Add(-20*time.Minute), "alt")
+	if a.shared(now) != nil {
+		t.Error("too old: the device fetches by itself")
+	}
+	give(now.Add(-4*time.Minute), "Zahnarzt")
+	a.refresh()
+	if !a.fetched || len(a.items) != 1 || a.items[0].title != "Zahnarzt" || a.items[0].key != "primary/e" {
+		t.Fatalf("items %+v", a.items)
+	}
+	give(now.Add(-5*time.Minute), "vorher")
+	a.nextAt = time.Time{}
+	a.refresh()
+	if a.items[0].title != "Zahnarzt" {
+		t.Error("an older fetch replaced a newer one")
 	}
 }

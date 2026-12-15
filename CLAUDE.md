@@ -87,7 +87,8 @@ The assistant runs on the Amazon Echos (`devices/echo/`, Go in `core/`), the Ato
   After a merge the owner makes a release (`v1.2.0`, or `v1.3.0-dev.4` for the `dev` channel)
   with the workflow `deploy` of the private `smart-speaker-deploy`, and the Pi installs it on the
   Echos and sticks of its channel and later on those that were switched off
-  (`services/deployer/README.md`); only the owner starts it, never an agent. Agents never create
+  (`services/deployer/README.md`); only the owner starts it, never an agent, besides the nightly dev
+  release of a green `main` (workflow `nightly` there). Agents never create
   tags or GitHub releases. This repository never gets a self-hosted runner or a deploy workflow.
 
 ## Working on the Echo hardware

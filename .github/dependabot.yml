@@ -1,19 +1,30 @@
 # Dependabot opens pull requests for updates and for known vulnerabilities in our dependencies.
 # The M5's PlatformIO libraries are not covered: they are pinned in platformio.ini and updated by
 # hand, with a test on the device.
+# An update whose checks are green is merged without anybody (the workflow dependabot-merge of the
+# owner's private smart-speaker-deploy). So a new version waits a week (cooldown): a hijacked
+# release is usually found and withdrawn within days. Security updates do not wait.
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /core
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       go:
         patterns: ['*']
+    ignore:
+      # a module inside golang.org/x/crypto without tags: Dependabot cannot resolve it and its run
+      # failed every week. The CA roots by hand: go get golang.org/x/crypto/x509roots/fallback@latest
+      - dependency-name: golang.org/x/crypto/x509roots/fallback
   - package-ecosystem: gradle
     directory: /devices/android
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       android:
         patterns: ['*']
@@ -21,6 +32,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ['*']
@@ -28,3 +41,5 @@ updates:
     directories: [/services/agent-mcp, /services/mcp-servers]
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
