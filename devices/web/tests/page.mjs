@@ -81,6 +81,21 @@ await test("tool shown, then the answer", async () => {
   await shot("5-tool"); await idle();
   assert.match(await t(".assistant .md").innerText(), /^Heute steht nichts an\.$/);
 });
+await test("a door waits for the click", async () => {
+  const card = t(".approval"), yes = card.locator(".primary");
+  const order = async () => { await t("#text").fill("Öffne die Haustür"); await page.keyboard.press("Enter"); await card.waitFor(); };
+  await t("#new-chat").click(); await order();
+  assert.ok(await yes.isDisabled(), "a click meant for something else would count");
+  assert.match(await card.innerText(), /AUFSCHLIESSEN[^]*Haustür <b>/);
+  await page.reload(); await card.waitFor(); await shot("5-approval"); // it comes again
+  assert.doesNotMatch(await t("#messages").innerText(), /ist offen|dann nicht/);
+  await card.locator("button", { hasText: "Ablehnen" }).click(); await idle();
+  assert.match(await t(".assistant .md").last().innerText(), /dann nicht/);
+  await order(); await yes.click(); await idle();
+  assert.match(await t(".assistant .md").last().innerText(), /ist offen/);
+  await order(); await t("#stop").click(); await card.waitFor({ state: "detached" }); await idle();
+  await t("#new-chat").click(); await t(".empty button").first().click(); await idle();
+});
 await test("stop, reload keeps it", async () => {
   await t("#text").fill("Eine lange Antwort"); await page.keyboard.press("Enter");
   await until(() => (document.querySelector(".assistant:last-child .md")?.textContent || "").length > 400);

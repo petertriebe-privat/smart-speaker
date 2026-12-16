@@ -136,6 +136,16 @@ th { color: var(--amber-hot); font-weight: 600; }
 #voice-note { position: absolute; left: 16px; right: 16px; top: 60px; background: #33200a; color: var(--amber-hot); border-radius: 6px; padding: 10px 14px; font-size: 15px; }
 #voice-note a { color: inherit; }
 
+/* --- What waits for a click: above everything, speaking on a phone too --- */
+#approvals { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%); bottom: calc(96px + env(safe-area-inset-bottom));
+  width: min(560px, calc(100vw - 24px)); display: grid; gap: 10px; max-height: calc(100dvh - 120px); overflow-y: auto; }
+#approvals:empty { display: none; }
+.approval { background: var(--raised); border: 1px solid var(--amber); border-radius: 10px; padding: 18px 20px; box-shadow: 0 8px 40px #000; }
+.approval h2 { font-size: 22px; }
+.approval dl { margin: 10px 0 16px; max-height: 40dvh; overflow-y: auto; }
+.approval dt { color: var(--muted); font-size: 14px; } .approval dd { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval .row { display: flex; gap: 10px; }
+
 dialog { margin: auto; background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 24px; width: min(460px, calc(100vw - 32px)); }
 dialog::backdrop { background: rgba(0, 0, 0, .65); }
 dialog h2 { font-size: 24px; } dialog p { color: var(--muted); margin: 8px 0 16px; }

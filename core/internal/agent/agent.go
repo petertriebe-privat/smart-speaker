@@ -158,6 +158,9 @@ func (a *Agent) Run(task string, o Options) string {
 	if o.Channel != 0 {
 		ctx.Channel = o.Channel
 	}
+	if o.Ctx != nil {
+		ctx.Stop = o.Ctx.Done()
+	}
 	toolList := a.Registry.Describe(ctx)
 	if len(o.Exclude) > 0 {
 		kept := toolList[:0]

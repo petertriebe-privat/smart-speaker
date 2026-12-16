@@ -3,14 +3,17 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 	"sync"
 	"time"
 
+	"echo-assistant/internal/approval"
 	"echo-assistant/internal/board"
 	"echo-assistant/internal/config"
 	"echo-assistant/internal/prompts"
+	"echo-assistant/internal/tools"
 	"echo-assistant/internal/webchat"
 )
 
@@ -23,9 +26,11 @@ import (
 //	               "console 1" a page is open, "console 0" none is: whether show_on_screen works
 //	               "chat {…}"  a request of the written chat (webchat.Request)
 //	               "code {…}"  {"id", "code", "device"}: send the owner this sign-in code
+//	               "approve {…}" {"person", "id", "yes"}: the click on a question
 //	The assistant -> gateway  "hello {…}"     {"person", "name", "assistant"}: the owner, the assistant's name
 //	               "chat {…}"  webchat.Event
 //	               "show {…}"  a card of show_on_screen, "show null" clears it
+//	               "ask {…}"   approval.Question: something waits for the person's click
 //	               "code {…}"  {"id", "error"}: the code went out, or why not
 //
 // The gateway holds no keys of the household, only passkeys and sessions.
@@ -34,7 +39,8 @@ import (
 const webLineMax = 13 << 20
 
 type webDevice struct {
-	chat *webchat.Service
+	chat      *webchat.Service
+	approvals *approval.Service // doors, messages …: only after a click
 
 	mu     sync.Mutex
 	person string // who uses the button ("" = nobody)
@@ -69,6 +75,8 @@ func (d *device) setupWeb() {
 	if !board.Web {
 		return
 	}
+	d.web.approvals = d.newApprovals()
+	d.registry.Approve = d.webApprove
 	c := webchat.New()
 	c.Ask = d.svc.agent.Run
 	c.Emit = func(e webchat.Event) { webSend("chat", e) }
@@ -81,6 +89,56 @@ func (d *device) setupWeb() {
 	}
 	d.web.chat = c
 	go c.Run(context.Background())
+}
+
+// devicesFor: the list of the house's devices is asked for again after this time.
+const devicesFor = 5 * time.Minute
+
+func (d *device) newApprovals() *approval.Service {
+	var mu sync.Mutex
+	var devices []approval.Device
+	var at time.Time
+	return &approval.Service{
+		Emit: func(q approval.Question) { webSend("ask", q) },
+		Open: func(string) bool { return d.web.open() },
+		Rules: approval.Rules{
+			Self:       func(name, person string) bool { return person != "" && d.svc.people.ByName(name) == person },
+			OwnAddress: func(address, person string) bool { return person != "" && d.svc.people.ByEmail(address) == person },
+			Devices: func() ([]approval.Device, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				if devices != nil && time.Since(at) < devicesFor {
+					return devices, nil
+				}
+				if d.svc.ha == nil {
+					return nil, errors.New("no Home Assistant")
+				}
+				list, err := d.svc.ha.Switchables()
+				if err != nil {
+					log.Printf("[Approval] the house's devices: %v", err)
+					return nil, err
+				}
+				devices, at = make([]approval.Device, 0, len(list)), time.Now()
+				for _, s := range list {
+					devices = append(devices, approval.Device(s))
+				}
+				return devices, nil
+			},
+		},
+	}
+}
+
+// webApprove: what needs the user's click waits for it (internal/approval). Only the server's own
+// console (jarvis ctl) goes without.
+func (d *device) webApprove(name string, args map[string]any, ctx tools.Context) string {
+	if ctx.Channel == tools.Console {
+		return ""
+	}
+	person := ctx.Person
+	if ctx.Conversation != nil { // whoever is signed in, not whom the voice sounds like
+		person = d.web.talking()
+	}
+	return d.web.approvals.Ask(name, args, person, ctx.Stop)
 }
 
 // webSend writes a line to the gateway; without one it is dropped (a page asks again when it opens).
@@ -169,6 +227,17 @@ func (d *device) webKey(line string) bool {
 			return true
 		}
 		d.web.chat.Handle(r)
+		if r.Op == "list" { // a page has just connected
+			d.web.approvals.Repeat(r.Person)
+		}
+	case "approve":
+		var a struct {
+			Person, ID string
+			Yes        bool
+		}
+		if json.Unmarshal([]byte(rest), &a) == nil {
+			d.web.approvals.Answer(a.ID, a.Person, a.Yes)
+		}
 	case "code":
 		var q struct{ ID, Code, Device string }
 		if json.Unmarshal([]byte(rest), &q) == nil && q.ID != "" {

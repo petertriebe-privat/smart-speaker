@@ -517,6 +517,30 @@ func TestChatLines(t *testing.T) {
 	s.core.want(t, "console 0")
 }
 
+// A question goes to its person's pages only, and the session says who clicked.
+func TestApproval(t *testing.T) {
+	s := newSite(t)
+	b := s.browser()
+	b.enrol(t)
+	p := b.open(t)
+	s.core.want(t, "console 1")
+	fmt.Fprintln(s.core.keys, `ask {"id":"q1","person":"ben","title":"x"}`)
+	fmt.Fprintln(s.core.keys, `ask {"id":"q2","person":"anna","title":"Anrufen"}`)
+	if q := p.want(t, "ask")["ask"].(map[string]any); q["id"] != "q2" {
+		t.Errorf("got %v", q)
+	}
+	p.send(t, websocket.MessageText, `{"t":"approve","id":"q2","yes":"1"}`) // not a boolean: nothing
+	p.send(t, websocket.MessageText, `{"t":"approve","id":"q2","yes":true,"person":"ben"}`)
+	var a struct {
+		Person, ID string
+		Yes        bool
+	}
+	line := s.core.want(t, "approve ")
+	if err := json.Unmarshal([]byte(line), &a); err != nil || a.Person != "anna" || a.ID != "q2" || !a.Yes {
+		t.Errorf("line %s", line)
+	}
+}
+
 func TestForeignSocket(t *testing.T) {
 	s := newSite(t)
 	b := s.browser()

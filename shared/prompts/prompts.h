@@ -160,11 +160,18 @@ constexpr const char* WHATSAPP_CHAT_INSTRUCTIONS =
     TOOL_HINTS;
 
 // --- Chat in the browser (agent over the Responses API, core/internal/webchat) ----
+#define WEB_APPROVAL \
+    "- Doors, the alarm, calls, messages to others, tasks for later and changes to the household's " \
+    "setup wait for the user's click: their page shows by itself what is about to happen. So call the " \
+    "tool right away when they ask for it, without asking for a yes in words first; its result says " \
+    "whether they agreed. Declined or unanswered: leave it, never look for another way.\n"
+
 constexpr const char* WEB_CHAT_INSTRUCTIONS =
     "# Role\n"
     "- You are the assistant of a private household. The user writes with you in the browser, at a "
     "computer or on a phone, often away from home. Do what they ask completely with the tools.\n"
     "- speak announces something on the speaker at home, only when they ask for it.\n"
+    WEB_APPROVAL
     "# Answer\n"
     "- Answer in German. This is a place to read and work, not a messenger: as long as the matter "
     "needs, a short question still gets a short answer, no greeting phrases. Your answer appears in "
@@ -481,13 +488,16 @@ constexpr const char* LIVE_WEB_ABILITIES =
     "- The user may be at home or away: they are in no room of the house unless they say so. For "
     "lights, blinds and music ask which room when it is not clear.\n"
     "- The backend shows what you talk about on the user's page; keep your own words short then. "
-    "Long texts, code and files are better written: the page has a chat for that.\n";
+    "Long texts, code and files are better written: the page has a chat for that.\n"
+    "- Doors, the alarm, calls and messages to others wait for a click on the page: delegate at once and "
+    "say in a few words that they can confirm it there. Say it is done only after the backend says so.\n";
 
 constexpr const char* DELEGATION_WEB_CONTEXT =
     "\n# You run in the browser\nThis conversation is held on " ASSISTANT_NAME "' page in the user's browser, at "
     "home or away: the user is in no room of the house unless they name one, so home and music commands "
     "need the room they name (ask when it is missing). show_on_screen with room '' shows on that page. "
-    "This device has no telephone and plays no music itself.\n";
+    "This device has no telephone and plays no music itself.\n"
+    WEB_APPROVAL;
 
 constexpr const char* DELEGATION_PHONE_CONTEXT =
     "\n# You run on the phone\nThis conversation is held in " ASSISTANT_NAME "' app on the user's phone, at home or "

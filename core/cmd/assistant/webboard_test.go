@@ -20,6 +20,7 @@ func TestWebKey(t *testing.T) {
 	d.svc.people = people.New(config.Secrets{"OWNER_NAME": "Anna"})
 	events := make(chan webchat.Event, 10)
 	d.web.chat = webchat.New()
+	d.web.approvals = d.newApprovals()
 	d.web.chat.Emit = func(e webchat.Event) { events <- e }
 	admin := d.svc.people.Admin()
 
@@ -70,5 +71,29 @@ func TestWebSecrets(t *testing.T) {
 	webSecrets(c)
 	if len(c.Secrets) != 1 || c.Secrets.String("OPENAI_API_KEY") == "" {
 		t.Errorf("%d secrets left", len(c.Secrets))
+	}
+}
+
+// A door, also asked for in a conversation, never opens without a page; the console goes without.
+func TestWebApprove(t *testing.T) {
+	old := store.Dir
+	store.Dir = t.TempDir()
+	defer func() { store.Dir = old }()
+	d := &device{session: live.New(live.Options{}, live.Hooks{}, &tools.Registry{}, nil, nil)}
+	d.svc.people = people.New(config.Secrets{"OWNER_NAME": "Anna"})
+	d.web.approvals = d.newApprovals()
+	admin := d.svc.people.Admin()
+	door := map[string]any{"name": "Haustür", "domain": []any{"lock"}}
+	for _, ctx := range []tools.Context{{Channel: tools.Agent, Person: admin}, {Channel: tools.Voice, Person: admin, Conversation: d.session},
+		{Channel: tools.Stranger}} {
+		if d.webApprove("HassTurnOff", door, ctx) == "" {
+			t.Errorf("opened for %+v", ctx)
+		}
+	}
+	if out := d.webApprove("HassTurnOff", door, tools.Context{Channel: tools.Console}); out != "" {
+		t.Errorf("console: %s", out)
+	}
+	if out := d.webApprove("send_telegram", map[string]any{"to": "Anna", "text": "x"}, tools.Context{Channel: tools.Agent, Person: admin}); out != "" {
+		t.Errorf("a message to oneself: %s", out)
 	}
 }

@@ -2,14 +2,15 @@ package main
 
 import (
 	"context"
-	"echo-assistant/internal/prompts"
 	"fmt"
 	"log"
 	"strings"
 	"time"
 	"unicode"
 
+	"echo-assistant/internal/board"
 	"echo-assistant/internal/homeassistant"
+	"echo-assistant/internal/prompts"
 )
 
 // Quick home commands (#75): "Jarvis, Licht in der Küche aus" should take a moment, as the music
@@ -126,6 +127,9 @@ func namesPlace(text string) bool {
 // area goes first (withRoom), then the words alone (a device named in another room:
 // "Schreibtischlampe an"). A bare room ("Küche aus") goes as that room's light.
 func (d *device) homeCommand(text string) string {
+	if board.Web { // HA would act on any sentence, a door's too: there the tools ask first (webboard.go)
+		return homeUnknown + "not in the browser"
+	}
 	ha := d.svc.ha
 	if ha == nil {
 		return homeUnknown + "no Home Assistant configured"

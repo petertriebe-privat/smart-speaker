@@ -102,6 +102,7 @@ function connect() {
   const ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/ws");
   ws.binaryType = "arraybuffer";
   socket = ws;
+  $("approvals").replaceChildren(); // what is still open comes again
   ws.addEventListener("message", ({ data }) => {
     if (data instanceof ArrayBuffer) voice.sound(data);
     else receive(JSON.parse(data));
@@ -135,6 +136,7 @@ function receive(m) {
       }
       break;
     case "chat": chatEvent(m.event); break;
+    case "ask": approval(m.ask); break;
     case "mic": voice.setMic(m.on); break;
     case "card": voice.card(m.card); break;
     case "show":
@@ -231,6 +233,30 @@ function failed(e, here) {
   $("messages").append(note);
   follow(true);
   updateComposer();
+}
+
+// --- What waits for a click -------------------------------------------------------------------
+
+// approval shows what the assistant wants to do, in the words of the call itself (core/internal/approval).
+function approval(q) {
+  const old = document.getElementById("approval-" + q.id);
+  if (q.done) { old?.remove(); return; }
+  if (old) return;
+  const e = h("div", "approval"), title = h("h2", "", q.title), details = h("dl"), row = h("div", "row");
+  e.id = "approval-" + q.id;
+  title.id = e.id + "-title";
+  e.setAttribute("role", "alertdialog");
+  e.setAttribute("aria-labelledby", title.id);
+  for (const l of q.lines || []) details.append(h("dt", "", l.label), h("dd", "", l.text));
+  const reply = (yes) => () => { if (send({ t: "approve", id: q.id, yes })) e.remove(); };
+  const buttons = [button("Ausführen", reply(true), "primary"), button("Ablehnen", reply(false))];
+  // It appears by itself: a click meant for what was there before must not count.
+  buttons[0].disabled = true;
+  setTimeout(() => { buttons[0].disabled = false; }, 700);
+  row.append(...buttons);
+  e.append(title, details, row);
+  $("approvals").append(e);
+  $("live").textContent = assistant + " wartet auf deine Bestätigung: " + q.title;
 }
 
 // --- The conversations ------------------------------------------------------------------------

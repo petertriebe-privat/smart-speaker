@@ -14,6 +14,7 @@ browser ──https──> reverse proxy ──> webgate ──TCP on localhost�
 | Page | `static/` | Plain ES modules, no build step: `app.js` (sign-in, conversations, chat), `markdown.js`, `passkey.js`, `voice.js` and `worklet.js` (microphone, loudspeaker) |
 | HUD | `../android/shared/src/main/assets` | The Android apps' page in a frame, served under `/hud/`; not copied |
 | Gateway | `core/cmd/webgate`, `core/internal/webgate` | The only part the internet reaches: passkeys and sessions (`auth.go`), joins pages and assistant (`hub.go`), serves the files (`server.go`) |
+| Confirmations | `core/internal/approval` | Doors, alarm, messages …: only after a click (below) |
 | Chat | `core/internal/webchat` | Several conversations per person with title and history; the answer as it is written, stop, files |
 | Board | `core/cmd/assistant/webboard.go` | The assistant's side of the gateway; its lines are described there |
 | Stand-in | `core/cmd/webdemo` | A played assistant for trying out the page: no keys, no costs |
@@ -32,6 +33,25 @@ browser ──https──> reverse proxy ──> webgate ──TCP on localhost�
   time has the conversation; a second one takes it over. Closing the page ends it. There is no wake word.
 - The assistant in the browser is never the household's primary and never takes the landline.
 
+## What waits for a click
+
+Doors, gates, locks and the alarm, calls, messages and mails to others, tasks that run at home later, automations,
+people and connected services are done only after a click on the page. Whoever gets a text in front of the model (a
+mail, a web page) must not be able to open a door with it, so nothing of this is the model's decision:
+
+- `tools.Registry.Approve` stands before every tool call, also those of background runs and those another device
+  carries out; `core/internal/approval` decides (`policy.go`) and waits (`approval.go`, two minutes).
+- What the card shows is made from the call's arguments. A link or a hidden part of a mail is shown as it is
+  written; what is cut is said to be cut.
+- Only tools on a list go without. A new tool, a connected service's or a script of the house is asked, and a test
+  wants a decision for every tool in the code.
+- Switching in the house is compared with Home Assistant's list of devices: a lamp by name goes at once, "everything in the
+  hall" is asked when the house has a lock. An unknown name (an alias) or no list: asked. A switch or scene counts as a
+  door by its name only, so a garage door behind a switch needs "Tor", "Garage" or the like in it.
+- The quick way for spoken home commands (`home.go`) is off here: Home Assistant would carry out any sentence.
+- Without a click: reading, the person's own calendar, contacts, to-dos and memory, messages to themselves,
+  music, announcements, the printer. The server's own console (`jarvis ctl`) is not asked.
+
 ## Signing in
 
 With a passkey only. A new device is let in with an eight-digit code that the assistant sends to the
@@ -49,8 +69,7 @@ What protects the page:
   web page, and a picture's address in it would be a way out for the conversation: pictures in answers
   are shown as links.
 
-Not there yet: a confirmation by click for doors, alarm and messages, a daily cost limit, and access for
-further people.
+Not there yet: a daily cost limit, and access for further people.
 
 ## Running it
 

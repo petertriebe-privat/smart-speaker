@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"echo-assistant/internal/agent"
+	"echo-assistant/internal/approval"
 	"echo-assistant/internal/store"
 	"echo-assistant/internal/webchat"
 )
@@ -54,6 +55,7 @@ func main() {
 		defer mu.Unlock()
 		fmt.Fprintf(keys, "%s %s\n", kind, data)
 	}
+	approvals := &approval.Service{Emit: func(q approval.Question) { say("ask", q) }, Open: func(string) bool { return true }}
 	s := webchat.New()
 	s.Ask = func(task string, o agent.Options) string {
 		text := rich
@@ -67,6 +69,12 @@ func main() {
 			text = strings.Repeat("Noch ein Satz der langen Antwort. ", 300)
 		case strings.Contains(task, "Fehler"):
 			return "Error from the backend: HTTP 500"
+		case strings.Contains(task, "Haustür"):
+			o.OnTool("HassTurnOff")
+			text = "Die Haustür ist offen."
+			if no := approvals.Ask("HassTurnOff", map[string]any{"name": "Haustür <b>", "domain": []any{"lock"}}, "anna", o.Ctx.Done()); no != "" {
+				text = "Gut, dann nicht."
+			}
 		case strings.Contains(task, "Kalender"):
 			o.OnText("Ich schaue nach.")
 			time.Sleep(300 * time.Millisecond)
@@ -117,7 +125,17 @@ func main() {
 		case "chat":
 			if r, err := webchat.Parse(rest); err == nil {
 				s.Handle(r)
+				if r.Op == "list" {
+					approvals.Repeat(r.Person)
+				}
 			}
+		case "approve":
+			var a struct {
+				Person, ID string
+				Yes        bool
+			}
+			json.Unmarshal([]byte(rest), &a)
+			approvals.Answer(a.ID, a.Person, a.Yes)
 		case "code":
 			var q struct{ ID, Code, Device string }
 			json.Unmarshal([]byte(rest), &q)

@@ -25,12 +25,14 @@ import (
 //
 //	chat   {"op", …}   webchat.Request; person and client are set here
 //	voice  {"line"}    the button: hold 1, hold 0, free, tap, barge, end
+//	approve {"id", "yes"} the click on a question; the person is set here
 //	binary             the microphone, 16 kHz s16le mono
 //
 // Gateway -> page:
 //
 //	hello  {"assistant", "core"}      the name; whether the assistant is there
 //	chat   {"event": webchat.Event}
+//	ask    {"ask": approval.Question} something waits for a click; done: it is over
 //	mic    {"on"}                     a conversation wants the microphone
 //	card   {"card"}                   the assistant's state and words
 //	show   {"card"}                   show_on_screen, null clears it
@@ -251,6 +253,18 @@ func (h *hub) coreLine(line string) {
 		for _, c := range h.clients {
 			if c.person == to.Person && (to.Client == "" || to.Client == c.id) {
 				c.send(m)
+			}
+		}
+	case "ask":
+		var to struct{ Person string }
+		if json.Unmarshal([]byte(rest), &to) != nil || to.Person == "" {
+			return
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for _, c := range h.clients {
+			if c.person == to.Person {
+				c.send(msg{"t": "ask", "ask": json.RawMessage(rest)})
 			}
 		}
 	case "code":
@@ -543,6 +557,14 @@ func (h *hub) page(c *client, data []byte) {
 			e := msg{"event": "error", "text": "Der Assistent ist gerade nicht erreichbar.", "chat": m["chat"], "ref": m["ref"]}
 			c.send(msg{"t": "chat", "event": e})
 		}
+	case "approve":
+		var id string
+		var yes bool
+		if json.Unmarshal(m["id"], &id) != nil || json.Unmarshal(m["yes"], &yes) != nil {
+			return
+		}
+		line, _ := json.Marshal(map[string]any{"person": c.person, "id": id, "yes": yes})
+		h.toCore("approve " + string(line))
 	case "voice":
 		var line string
 		json.Unmarshal(m["line"], &line)

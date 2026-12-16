@@ -268,7 +268,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   history, the same on every computer and phone; the answer appears as it is written, with
   the tool at work, and can be stopped; tables, lists and code; pictures and files by button, paste or
   drop. Talking with the HUD and hologram as in the phone app (tap or hold). Sign-in with a
-  passkey; a new device needs a code sent to the owner. What was written goes to the shared memory
+  passkey; a new device needs a code sent to the owner. Doors, the alarm, calls, messages to others and
+  changes to the household's setup wait for a click that shows what will happen. What was written goes to the shared memory
   ([devices/web](devices/web/README.md)).
 - The Echo's ring as a music display *(Echo)*.
 

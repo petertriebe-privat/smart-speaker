@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -162,19 +163,20 @@ func (s *Server) Handler() http.Handler {
 
 // files serves a directory's files, without listings and hidden files.
 func files(dir string) http.Handler {
-	fs := http.FileServer(http.Dir(dir))
+	tree := os.DirFS(dir) // knows no way out of the directory
+	server := http.FileServerFS(tree)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		file := p
 		if strings.HasSuffix(p, "/") {
 			file += "index.html"
 		}
-		st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(path.Clean("/"+file))))
+		st, err := fs.Stat(tree, strings.TrimPrefix(path.Clean("/"+file), "/"))
 		if strings.Contains(p, "/.") || err != nil || st.IsDir() {
 			http.NotFound(w, r)
 			return
 		}
-		fs.ServeHTTP(w, r)
+		server.ServeHTTP(w, r)
 	})
 }
 

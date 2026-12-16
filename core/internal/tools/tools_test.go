@@ -66,3 +66,38 @@ func TestObserve(t *testing.T) {
 		t.Errorf("heard %q", heard)
 	}
 }
+
+// Approve stands before every way a call can run: here, on the primary, at a provider.
+func TestApprove(t *testing.T) {
+	var r Registry
+	ran := 0
+	run := func(map[string]any, Context) string { ran++; return "done" }
+	r.Add(Tool{Name: "here", Parameters: `{"type":"object"}`, Run: run})
+	r.Add(Tool{Name: "there", Parameters: `{"type":"object"}`, Run: run})
+	r.SetRemote(func(string, string, Context) (string, error) { ran++; return "done", nil }, []string{"there"}, nil)
+	r.AddProvider(Provider{Name: "p", Describe: func(Context) []any { return nil }, Has: func(n string) bool { return n == "far" },
+		Call: func(string, map[string]any, Context) string { ran++; return "done" }})
+	r.Observe = func(string, string, Context, string) { t.Error("a refused call was observed") }
+	answer := "no"
+	r.Approve = func(name string, args map[string]any, ctx Context) string {
+		if args["a"] != "b" || ctx.Person != "p1" {
+			t.Errorf("%s: %v %+v", name, args, ctx)
+		}
+		return answer
+	}
+	for _, n := range []string{"here", "there", "far"} {
+		if out := r.Call(n, `{"a":"b"}`, Context{Person: "p1"}); out != "no" {
+			t.Errorf("%s: %q", n, out)
+		}
+	}
+	if ran != 0 {
+		t.Fatalf("%d calls ran", ran)
+	}
+	r.Observe, answer = nil, ""
+	for _, n := range []string{"here", "there", "far"} {
+		r.Call(n, `{"a":"b"}`, Context{Person: "p1"})
+	}
+	if ran != 3 {
+		t.Errorf("%d of 3 ran", ran)
+	}
+}
