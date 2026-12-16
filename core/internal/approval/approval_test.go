@@ -80,6 +80,14 @@ func TestNeeded(t *testing.T) {
 		{"HassSetPosition", args{"area": "Küche"}, true}, // the garage is a cover as well
 		{"HassSetPosition", args{"name": "Einfahrt"}, true},
 		{"HassUnlock", args{"name": "Küche"}, true},
+		// with the domain Home Assistant puts in front
+		{"homeassistant__GetLiveContext", args{}, false},
+		{"light__HassLightSet", args{"area": "Küche"}, false},
+		{"todo__get_items", args{}, false},
+		{"intent__HassTurnOn", args{"name": "Küche"}, false},
+		{"intent__HassTurnOff", args{"name": "Eingang"}, true},
+		{"script__Alles", args{}, true},
+		{"shop__speak", args{}, true},
 	} {
 		if got := r.Needed(c.name, c.args, "anna"); got != c.want {
 			t.Errorf("%s %v: %v", c.name, c.args, got)
@@ -243,6 +251,7 @@ func TestSwitchingInWords(t *testing.T) {
 		{"HassTurnOff", args{"domain": domains, "name": "Eingang"}, "Schloss AUFSCHLIESSEN"},
 		{"HassTurnOff", args{"name": "eingang"}, "Schloss AUFSCHLIESSEN"},
 		{"HassTurnOn", args{"name": "Eingang"}, "Schloss abschließen"},
+		{"intent__HassTurnOff", args{"name": "Eingang"}, "Schloss AUFSCHLIESSEN"},
 		{"HassTurnOff", args{"name": "Haus"}, "Alarmanlage AUSSCHALTEN"},
 		{"HassTurnOn", args{"name": "Einfahrt"}, "Tor, Tür oder Rollo öffnen"},
 		{"HassTurnOn", args{"name": "Hoftor"}, "Im Haus einschalten"},

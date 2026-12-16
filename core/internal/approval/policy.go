@@ -62,7 +62,16 @@ var freeHome = set("GetLiveContext", "GetDateTime", "HassGetState", "HassGetWeat
 	"HassMediaSearchAndPlay", "HassMediaPlayerMute", "HassMediaPlayerUnmute", "HassSetVolume", "HassSetVolumeRelative",
 	"HassLightSet", "HassClimateSetTemperature", "HassClimateGetTemperature", "HassFanSetSpeed",
 	"HassHumidifierSetpoint", "HassHumidifierMode", "HassVacuumStart", "HassVacuumReturnToBase", "HassBroadcast",
-	"todo_get_items", "calendar_get_events")
+	"todo__get_items", "todo_get_items", "calendar_get_events")
+
+// homeName: Home Assistant's name of one of its own tools without what it puts in front since 2026
+// ("intent__HassTurnOff"); other names as they are.
+func homeName(name string) string {
+	if _, bare, ok := strings.Cut(name, "__"); ok && (freeHome[bare] || strings.HasPrefix(bare, "Hass")) {
+		return bare
+	}
+	return name
+}
 
 // switching: these act on every device that fits their arguments, locks and gates too.
 var switching = set("HassTurnOn", "HassTurnOff", "HassToggle", "HassSetPosition")
@@ -128,6 +137,7 @@ func (r *Rules) kind(args map[string]any) string {
 }
 
 func (r *Rules) title(name string, args map[string]any) string {
+	name = homeName(name)
 	if name == "HassTurnOn" || name == "HassTurnOff" {
 		k := r.kind(args)
 		words, ok := switched[k]
@@ -154,6 +164,7 @@ func set(names ...string) map[string]bool {
 
 // Needed: whether the call waits for a click of person.
 func (r *Rules) Needed(name string, args map[string]any, person string) bool {
+	name = homeName(name)
 	if free[name] || freeHome[name] {
 		return false
 	}
