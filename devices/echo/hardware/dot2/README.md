@@ -197,6 +197,12 @@ fixed commit into `local/dot2-tools/`. The deploy script includes the result whe
 
 ## 7. Known issues and open work
 
+- The Bluetooth speaker's own volume comes on top of the assistant's, and the Dot cannot set it
+  over Bluetooth (an Alexa Echo drops the link). With the speaker at 1 % the assistant was hardly
+  audible at full volume (15.12.2026); `speaker_gain_db` does not help there, it only acts on the
+  Dot's own speaker. With `bt_speaker_entity` in `device.json` (the speaker's media player in Home
+  Assistant) the assistant checks that volume every five minutes while it plays through the
+  speaker and raises it to `bt_speaker_volume` (default 60 %) when it is below 10 %.
 - Open work: **issue #72** (echo cancellation with the loopback as reference, beamforming of the
   microphones, wake word model, Tailscale, ring alignment).
 - WiFi: after the router's 10-minute group key renewal the Dot received broadcasts and

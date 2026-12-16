@@ -205,6 +205,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   audiobooks, moving between speakers, playlists, liked songs, history, mixes the assistant puts together;
   per person with their own account; music gets quiet while the assistant listens or talks. On a
   phone it checks that the music really starts, and says why not (the phone's battery saver).
+- A Bluetooth speaker nearby as the assistant's voice, its own volume raised through Home
+  Assistant when it is nearly zero *(Echo Dot 2)*.
 - YouTube on any TV in the LAN (DIAL and the Lounge API), pause and seek, summaries.
 - Fire TV: films and series by title, apps, on/off, remote keys.
 - The TV as the assistant's screen *(Echo, Fire TV)*: "zeig mir …" shows it on the TV in the room (or a
