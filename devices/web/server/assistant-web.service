@@ -1,0 +1,50 @@
+# The assistant behind the browser's page (core/, board web). It listens on nothing but this machine:
+# the page comes over the gateway's socket, the home over the home gateway (services/home-gateway).
+[Unit]
+Description=The assistant in the browser
+After=network-online.target assistant-gate.service
+Wants=network-online.target assistant-gate.service
+
+[Service]
+User=assistant-web
+Group=assistant-web
+SupplementaryGroups=assistant-gate
+Environment=JARVIS_BOARD=web JARVIS_AUDIO=/run/assistant-gate/core.sock
+# Only root reads the keys on the disk; the service gets them in memory.
+LoadCredential=secrets.json:/etc/assistant-web/secrets.json
+RuntimeDirectory=assistant-web
+RuntimeDirectoryMode=0700
+StateDirectory=assistant-web
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/assistant-web
+ExecStart=/opt/assistant-web/current/assistant -secrets %d/secrets.json -settings /etc/assistant-web/settings.json \
+    -ctl /run/assistant-web/ctl.sock
+Restart=always
+RestartSec=5
+MemoryMax=500M
+TasksMax=300
+
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,9 +19,23 @@ import (
 	"echo-assistant/internal/webgate"
 )
 
+// listenCore: whoever connects there is the assistant. With a socket the directory and the group decide
+// who may (devices/web/server).
+func listenCore(addr string) (net.Listener, error) {
+	if !strings.HasPrefix(addr, "/") {
+		return net.Listen("tcp", addr)
+	}
+	os.Remove(addr) // left by a killed one
+	l, err := net.Listen("unix", addr)
+	if err != nil {
+		return nil, err
+	}
+	return l, os.Chmod(addr, 0o660)
+}
+
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8140", "address for the reverse proxy")
-	core := flag.String("core", "127.0.0.1:47160", "address for the assistant; never reachable from outside")
+	core := flag.String("core", "127.0.0.1:47160", "address for the assistant, host:port or a Unix socket's path; never reachable from outside")
 	origin := flag.String("origin", "http://localhost:8140", "the page's address in the browser")
 	state := flag.String("state", "", "directory for passkeys and sessions")
 	web := flag.String("web", "../devices/web/static", "the page's files")
@@ -38,7 +53,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	l, err := net.Listen("tcp", *core)
+	l, err := listenCore(*core)
 	if err != nil {
 		log.Fatalf("[Gate] %v", err)
 	}

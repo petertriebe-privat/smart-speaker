@@ -81,6 +81,7 @@ func (d *device) setupPeers() {
 	// like one to the others meanwhile.
 	p.Name, p.Room, p.Priority, p.Epoch, p.Version, p.NoLead = name, s.Room, s.Priority, s.Epoch, revision(), s.NoLead
 	p.Mobile = board.App // phone and Fire TV stick sleep, the browser's is elsewhere: the primary does not report them missing
+	p.Quiet = board.Web
 	p.Level = d.levels.rms
 	// A conversation running here for a moment (not the one this very wake word just opened).
 	p.Busy = func() bool {

@@ -202,7 +202,7 @@ jobs:
       - name: tests
         # unittest modules through unittest, the plain test scripts (agent-mcp) run as they are
         run: |
-          git ls-files 'services/*/test_*.py' 'tools/wakeword/test_*.py' | while read -r test; do
+          git ls-files 'services/*/test_*.py' 'tools/wakeword/test_*.py' 'devices/web/server/test_*.py' | while read -r test; do
             echo "== $test"
             dir=$(dirname "$test") file=$(basename "$test")
             if grep -q '^import unittest' "$test"; then

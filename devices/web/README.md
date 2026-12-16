@@ -1,8 +1,7 @@
 # The assistant in the browser
 
 A page of its own for the assistant, reachable from everywhere: written conversations first, and
-talking with the HUD of the Android apps. It runs on a server, not at home. First version: local
-tests done, not yet installed on a server.
+talking with the HUD of the Android apps. It runs on a server, not at home.
 
 ```
 browser ──https──> reverse proxy ──> webgate ──TCP on localhost──> assistant (core/, JARVIS_BOARD=web)
@@ -17,6 +16,7 @@ browser ──https──> reverse proxy ──> webgate ──TCP on localhost�
 | Confirmations | `core/internal/approval` | Doors, alarm, messages …: only after a click (below) |
 | Chat | `core/internal/webchat` | Several conversations per person with title and history; the answer as it is written, stop, files |
 | Board | `core/cmd/assistant/webboard.go` | The assistant's side of the gateway; its lines are described there |
+| Server | `server/` | `install.sh`, the services, nginx' site, which keys go to the server |
 | Stand-in | `core/cmd/webdemo` | A played assistant for trying out the page: no keys, no costs |
 
 ## How it behaves
@@ -71,7 +71,30 @@ What protects the page:
 
 Not there yet: a daily cost limit, and access for further people.
 
-## Running it
+## On a server
+
+```sh
+services/home-gateway/make_certs.sh local/home-gateway web   # its own certificate for the way home
+# put "web" on DEVICES in local/home-gateway/gateway.env, then:
+services/home-gateway/install.sh pi
+devices/web/server/install.sh --secrets --site               # later, for an update: without options
+```
+
+The values are in `local/web/web.env` (git-ignored; what it needs stands in `install.sh`). How it is set up there:
+
+- Two services with a user each. `assistant-gate` is what the internet reaches, through nginx: it can read no keys
+  and has no way out of the machine. `assistant-web` is the assistant; the two meet at a Unix socket
+  (`/run/assistant-gate/core.sock`) that no other user may open.
+- No port is open besides nginx' 80 and 443. The link between the Echos (PEER_PORT) does not listen here:
+  `peer.Service.Quiet`; the primary at home is called over the home gateway.
+- `server_secrets.py` names the keys that go there; everything else stays at home. They lie in
+  `/etc/assistant-web/secrets.json`, readable by root only. Whoever gets hold of the server has them, so a
+  server that is no longer trusted: take `web` off `DEVICES` (it loses the house at once), then renew the keys.
+- `install.sh` keeps the version before and goes back to it when the new one does not come up.
+- Log: `journalctl -u assistant-web -u assistant-gate`; console: `/opt/assistant-web/current/assistant -ctl
+  /run/assistant-web/ctl.sock ctl status`, as root.
+
+## Running it by hand
 
 ```sh
 cd core
@@ -81,7 +104,7 @@ webgate -listen 127.0.0.1:8140 -core 127.0.0.1:47160 -origin https://assistant.e
 JARVIS_BOARD=web JARVIS_AUDIO=127.0.0.1:47160 assistant -secrets <file> -settings <file> -ctl <socket>
 ```
 
-- `-core` must never be reachable from outside: whoever connects there is the assistant.
+- `-core` (an address or a Unix socket's path) must never be reachable from outside: whoever connects there is the assistant.
 - `-origin` is the exact address in the browser; passkeys are bound to its host name. Without
   https only `localhost` works. The reverse proxy passes on `Host` and WebSockets (`/ws`) and takes
   messages of 12 MB.

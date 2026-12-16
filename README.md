@@ -11,7 +11,7 @@ device or on several that work together as one assistant.
 | Amazon Echo Dot 2nd gen (rooted, own Linux, Go) | [devices/echo](devices/echo/) | [Unlock and setup](devices/echo/hardware/dot2/README.md) |
 | Fire TV stick: the assistant's screen and an assistant of its own (Android app, Java + core) | [devices/android](devices/android/) | [Install](devices/android/README.md#install) |
 | Android phone: an assistant of its own with the TV's HUD (Android app, Java + core; first version) | [devices/android](devices/android/) | [Install](devices/android/README.md#the-phone-app) |
-| Browser: written conversations and talking, from everywhere (a page + core on a server; first version) | [devices/web](devices/web/) | [Running it](devices/web/README.md#running-it) |
+| Browser: written conversations and talking, from everywhere (a page + core on a server; first version) | [devices/web](devices/web/) | [Running it](devices/web/README.md#on-a-server) |
 
 | Shared part | Folder |
 |---|---|
