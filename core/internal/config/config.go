@@ -6,8 +6,10 @@ import (
 	"echo-assistant/internal/prompts"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"echo-assistant/internal/board"
@@ -59,7 +61,8 @@ type Settings struct {
 	// Normal: ~18 MB.
 	MemoryLimitMB int `json:"memory_limit_mb"`
 	// RealtimeModel: the Realtime API with this model instead of GPT Live (push to talk on the Fire
-	// TV: gpt-realtime-2.1, gpt-realtime-2.1-mini); "" = GPT Live. HA's select can change it.
+	// TV: PTTModel by default, or another of RealtimeModels); SpeechToText = speech to text and
+	// back; "" = GPT Live. HA's select can change it.
 	RealtimeModel string `json:"realtime_model"`
 	// FireTVAlexa: on the Fire TV keep Alexa's voice app (the remote's key opens Alexa); false =
 	// The assistant switches it off at every start, Fire OS switches it on again after a restart
@@ -169,8 +172,27 @@ func SaveHA(stateDir string, v HAValues) error {
 // (devices/echo/local/devices/<host>.json). They override settings.json.
 const DeviceFile = "device.json"
 
-// RealtimeMiniModel is the shared Realtime model for Android push to talk.
-const RealtimeMiniModel = "gpt-realtime-2.1-mini"
+// PTTModel: the Realtime model of push to talk (the Fire TV's remote, the phone's long press),
+// PTT_MODEL in devices/atoms3r/include/config.h, the one place every device takes its models from.
+func PTTModel() string { return prompts.Text("PTT_MODEL") }
+
+// RealtimeModels: the Realtime models the Fire TV offers in Home Assistant's select: push to
+// talk's own and the full model for comparing.
+func RealtimeModels() []string { return []string{PTTModel(), "gpt-realtime-2.1"} }
+
+// SpeechToText: RealtimeModel's setting for speech to text and back (cmd/assistant/tvturn.go).
+const SpeechToText = "text"
+
+// fireTVVoice: a saved voice setting, or PTTModel when it names a model that is no longer offered
+// (a retired one such as gpt-realtime-mini, saved in device.json or ha.json by an older version).
+// The files keep what they say; the next choice in Home Assistant overwrites ha.json.
+func fireTVVoice(model string) string {
+	if model == "" || model == SpeechToText || slices.Contains(RealtimeModels(), model) {
+		return model
+	}
+	log.Printf("[Config] voice model %q is no longer offered, push to talk takes %s", model, PTTModel())
+	return PTTModel()
+}
 
 // DefaultLedLevel: the ring's brightness when nothing set another (0..255).
 const DefaultLedLevel = 120
@@ -188,6 +210,9 @@ func Load(secretsPath, settingsPath string) (*Config, error) {
 		VoicePeak: 120, WakeCutoff: 0.45, WakeCutoffMusic: 0.4, MusicRing: true, WakeWord: true, MemoryLimitMB: 96,
 		SpeakerGainDB: 12, BTSpeakerVolume: 60, NightVolume: 25,
 	}}
+	if board.FireTV {
+		c.Settings.RealtimeModel = PTTModel() // push to talk with the remote's key
+	}
 	data, err := os.ReadFile(secretsPath)
 	if err != nil {
 		return nil, fmt.Errorf("secrets: %w", err)
@@ -209,10 +234,8 @@ func Load(secretsPath, settingsPath string) (*Config, error) {
 			}
 		}
 	}
-	// Migrate the effective Fire TV choice, including overrides from older installs.
-	// Leave the files and any explicitly selected alternative alone.
-	if board.FireTV && c.Settings.RealtimeModel == "gpt-realtime-mini" {
-		c.Settings.RealtimeModel = RealtimeMiniModel
+	if board.FireTV {
+		c.Settings.RealtimeModel = fireTVVoice(c.Settings.RealtimeModel)
 	}
 	if board.Web {
 		// Whatever the files say: the assistant in the browser never leads the household, and

@@ -234,6 +234,10 @@ constexpr uint32_t MAIL_IDLE_DELAY_MS = 10000;
 constexpr uint32_t TASKS_IDLE_DELAY_MS = 15000;
 constexpr const char* TTS_MODEL = "gpt-realtime-2.1-mini";
 constexpr const char* TTS_OPUS_MODEL = "gpt-audio-1.5";
+// Push to talk (core only: the Fire TV's remote, the phone's long press): the Realtime API without
+// turn detection, billed by tokens (core/internal/live/realtime.go). The Fire TV's select in Home
+// Assistant may choose another mode; a saved model it no longer offers falls back to this one.
+constexpr const char* PTT_MODEL = "gpt-realtime-2.1-mini";
 // Voice notes and the first words after the wake word (#106). On that evening's 9 first utterances
 // (28.10.2026): gpt-transcribe all right, gpt-4o-transcribe all, whisper-1 one wrong,
 // gpt-4o-mini-transcribe "Ich dann im Schlauchzimmer" for "Licht an im Schlafzimmer".

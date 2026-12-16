@@ -133,10 +133,11 @@ func (d *device) phoneCard(card map[string]any) bool {
 }
 
 // phoneHoldModel: a conversation started by holding the button is push to talk as on the Fire TV:
-// the Realtime API without turn detection, the turn committed on release, billed by tokens. A tap
-// starts GPT Live, which hears by itself when the user is done (01.11.2026: GPT Live with the
-// button held answered slowly, the turn ended only by its own silence detection).
-const phoneHoldModel = config.RealtimeMiniModel
+// the Realtime API without turn detection, the turn committed on release, billed by tokens
+// (config.PTTModel). A tap starts GPT Live, which hears by itself when the user is done
+// (01.11.2026: GPT Live with the button held answered slowly, the turn ended only by its own
+// silence detection).
+var phoneHoldModel = config.PTTModel()
 
 func (d *device) phoneKeys() {
 	for {
