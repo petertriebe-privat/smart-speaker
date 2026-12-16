@@ -1,0 +1,51 @@
+# The browser's gateway (core/cmd/webgate): the only part the internet reaches, over nginx. It holds no
+# keys of the household and has no way out: no address but this machine's own.
+[Unit]
+Description=The assistant's page: gateway with passkeys
+After=network.target
+
+[Service]
+User=assistant-gate
+Group=assistant-gate
+# The socket to the assistant: its user is in this one's group.
+RuntimeDirectory=assistant-gate
+RuntimeDirectoryMode=0750
+StateDirectory=assistant-gate
+StateDirectoryMode=0700
+ExecStart=/opt/assistant-web/current/webgate -listen 127.0.0.1:@PORT@ -core /run/assistant-gate/core.sock \
+    -origin https://@DOMAIN@ -state /var/lib/assistant-gate \
+    -web /opt/assistant-web/current/static -hud /opt/assistant-web/current/hud
+Restart=always
+RestartSec=3
+MemoryMax=200M
+TasksMax=200
+
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

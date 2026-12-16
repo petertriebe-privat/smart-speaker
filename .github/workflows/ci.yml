@@ -50,7 +50,7 @@ jobs:
           fi
           touches() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -qE "$1"; }
           out() { if touches "$2"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
-          out go '^(core/|shared/prompts/|local/|devices/echo/tools/(bundle\.sh|files\.txt|deploy\.sh)$|services/deployer/check_artifact\.py$)'
+          out go '^(core/|shared/prompts/|local/|devices/web/static/|devices/echo/tools/(bundle\.sh|files\.txt|deploy\.sh)$|services/deployer/check_artifact\.py$)'
           out m5 '^(devices/atoms3r/|shared/prompts/|local/|core/internal/wakeword/)'
           out android '^devices/android/'
           out python '\.py$|^ruff\.toml$|^services/'
@@ -58,7 +58,7 @@ jobs:
           out relay '^services/whatsapp-relay/'
           cat "$GITHUB_OUTPUT"
 
-  # core/: the program on the Echos, the Fire TV stick and the phone.
+  # core/: the program on the Echos, the Fire TV stick, the phone and the browser's server.
   go:
     needs: changes
     if: needs.changes.outputs.go == 'true'
@@ -104,6 +104,8 @@ jobs:
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -o /tmp/jarvis-armv7 ./cmd/assistant
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /tmp/jarvis-arm64 ./cmd/assistant
+          # the browser's server
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /tmp/web/ ./cmd/assistant ./cmd/webgate
           ls -l /tmp/jarvis-armv7 /tmp/jarvis-arm64
       - name: no secrets in the release's Echo bundle
         # the bundle a release publishes (devices/echo/tools/bundle.sh), checked as the owner's
@@ -200,7 +202,7 @@ jobs:
       - name: tests
         # unittest modules through unittest, the plain test scripts (agent-mcp) run as they are
         run: |
-          git ls-files 'services/*/test_*.py' 'tools/wakeword/test_*.py' | while read -r test; do
+          git ls-files 'services/*/test_*.py' 'tools/wakeword/test_*.py' 'devices/web/server/test_*.py' | while read -r test; do
             echo "== $test"
             dir=$(dirname "$test") file=$(basename "$test")
             if grep -q '^import unittest' "$test"; then

@@ -240,6 +240,35 @@ func (h *HA) HouseState() (House, error) {
 	return house, nil
 }
 
+// Switchable: one device HA's tools can switch.
+type Switchable struct {
+	Domain string `json:"d"`
+	Class  string `json:"c"` // device_class
+	Name   string `json:"n"`
+}
+
+const switchableTemplate = `{% set ns = namespace(l=[]) %}{% for s in states if s.domain in ['light', 'switch', 'fan',
+  'media_player', 'climate', 'humidifier', 'vacuum', 'scene', 'remote', 'water_heater', 'lawn_mower', 'cover', 'lock',
+  'valve', 'alarm_control_panel', 'siren', 'script', 'automation', 'button', 'input_button', 'input_boolean', 'group'] %}
+  {% set ns.l = ns.l + [{'d': s.domain, 'c': (s.attributes.device_class | default('', true)) | string, 'n': s.name | string}] %}
+  {% endfor %}{{ ns.l | tojson }}`
+
+// Switchables lists them, hidden ones too (the browser's confirmations, internal/approval).
+func (h *HA) Switchables() ([]Switchable, error) {
+	status, data, err := h.Rest("POST", "/api/template", map[string]string{"template": switchableTemplate})
+	if err != nil {
+		return nil, err
+	}
+	if status != 200 {
+		return nil, fmt.Errorf("HTTP %d", status)
+	}
+	var list []Switchable
+	if err := json.Unmarshal(bytes.TrimSpace(data), &list); err != nil {
+		return nil, fmt.Errorf("template answer: %v", err)
+	}
+	return list, nil
+}
+
 // DomainStates: the states of one domain ("person", "automation") as /api/states gives them
 // (entity_id, state, last_changed, last_updated, attributes friendly_name, id, last_triggered,
 // latitude, longitude, gps_accuracy), filtered by HA through the template API: /api/states had

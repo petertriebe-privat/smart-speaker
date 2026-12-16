@@ -11,10 +11,11 @@ device or on several that work together as one assistant.
 | Amazon Echo Dot 2nd gen (rooted, own Linux, Go) | [devices/echo](devices/echo/) | [Unlock and setup](devices/echo/hardware/dot2/README.md) |
 | Fire TV stick: the assistant's screen and an assistant of its own (Android app, Java + core) | [devices/android](devices/android/) | [Install](devices/android/README.md#install) |
 | Android phone: an assistant of its own with the TV's HUD (Android app, Java + core; first version) | [devices/android](devices/android/) | [Install](devices/android/README.md#the-phone-app) |
+| Browser: written conversations and talking, from everywhere (a page + core on a server; first version) | [devices/web](devices/web/) | [Running it](devices/web/README.md#on-a-server) |
 
 | Shared part | Folder |
 |---|---|
-| The assistant's Go program, running on the Echos, the Fire TV and the phone | [core](core/) |
+| The assistant's Go program, running on the Echos, the Fire TV, the phone and the browser's server | [core](core/) |
 | Persona and prompts, one source for every device | [shared/prompts](shared/prompts/) |
 | Servers next to the devices (MCP servers, agent and its skill, WhatsApp relay, deployer, home gateway) | [services](services/) |
 | Wake word training, Google and Spotify login, cost report | [tools](tools/) |
@@ -265,6 +266,13 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   phone itself; the watch shows where, the state and the answer.
   Away from home on mobile data too, without a VPN: the house's services over the home gateway
   (the Pi) and the VPS, with a client certificate per phone ([services/home-gateway](services/home-gateway/README.md)).
+- The assistant in the browser *(Browser, first version)*: several written conversations with titles and
+  history, the same on every computer and phone; the answer appears as it is written, with
+  the tool at work, and can be stopped; tables, lists and code; pictures and files by button, paste or
+  drop. Talking with the HUD and hologram as in the phone app (tap or hold). Sign-in with a
+  passkey; a new device needs a code sent to the owner. Doors, the alarm, calls, messages to others and
+  changes to the household's setup wait for a click that shows what will happen. What was written goes to the shared memory
+  ([devices/web](devices/web/README.md)).
 - The Echo's ring as a music display *(Echo)*.
 
 ### Household and rights

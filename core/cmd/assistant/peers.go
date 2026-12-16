@@ -80,7 +80,8 @@ func (d *device) setupPeers() {
 	// Not primary until the role is settled (failover.go): a returning old primary must not look
 	// like one to the others meanwhile.
 	p.Name, p.Room, p.Priority, p.Epoch, p.Version, p.NoLead = name, s.Room, s.Priority, s.Epoch, revision(), s.NoLead
-	p.Mobile = board.Android // phone and Fire TV stick sleep: the primary does not report them missing
+	p.Mobile = board.App // phone and Fire TV stick sleep, the browser's is elsewhere: the primary does not report them missing
+	p.Quiet = board.Web
 	p.Level = d.levels.rms
 	// A conversation running here for a moment (not the one this very wake word just opened).
 	p.Busy = func() bool {

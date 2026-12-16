@@ -13,6 +13,7 @@ it is ever committed, and the code takes every household value from here, never 
 | `wakeword/` | The household's wake word: `recordings/` (the voices) and the trained `jarvis.tflite` + `jarvis.json` (`tools/wakeword`) | Training, the Echos (`wake_model`), the phone (`install_phone.sh`) |
 | `wake_model_own.h` | The same model as a header for the M5 (`devices/atoms3r/models/make_model_header.py`) | The M5's build instead of "Hey Jarvis" |
 | `home-gateway/` | `gateway.env`, the CA and the device certificates for the way home (`services/home-gateway`) | `services/home-gateway/install.sh`, `install_phone.sh` |
+| `web/` | `web.env`: the browser page's server, name and port (`devices/web/server/install.sh`) | `devices/web/server/install.sh` |
 
 What belongs to one device only stays with it: the Echos' SSH profiles, per-device files
 (`devices/<host>.json`) and builds in `devices/echo/local/`.

@@ -25,6 +25,15 @@ var Phone = os.Getenv("JARVIS_BOARD") == "phone"
 // stack, the clock is Android's, and Android's seccomp filter forbids some system calls.
 var Android = FireTV || Phone
 
+// Web: on a server, for the browser (devices/web), started with JARVIS_BOARD=web: microphone and
+// speaker are the browser's, which the gateway (internal/webgate) passes on over the same protocol
+// as the phone's app; its main use is the written chat (internal/webchat).
+var Web = os.Getenv("JARVIS_BOARD") == "web"
+
+// App: no speaker of our own hardware, an app or the browser is microphone, speaker and screen: no
+// ring, no buttons, no Bluetooth, the system keeps the clock.
+var App = Android || Web
+
 // Name for logs and status.
 func Name() string {
 	switch {
@@ -32,6 +41,8 @@ func Name() string {
 		return "Fire TV"
 	case Phone:
 		return "Phone"
+	case Web:
+		return "Browser"
 	case Dot2:
 		return "Echo Dot 2"
 	}

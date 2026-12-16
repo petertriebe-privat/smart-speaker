@@ -124,6 +124,7 @@ type Service struct {
 	seen   map[string]seen // per sender
 	claims []Message       // received recently
 	won    *Message        // this device's last claim, if it won (a late louder one still takes it)
+	Quiet  bool            // calls others, listens to nobody: on a server in the internet
 	remote string          // the primary behind the phone's home tunnel (SetRemote)
 }
 
@@ -157,6 +158,11 @@ func New(key string, port int, targets []string) *Service {
 
 // Run listens and sends heartbeats until ctx ends.
 func (s *Service) Run(ctx context.Context) {
+	if s.Quiet {
+		log.Print("[Peer] calls the primary only, no port is open")
+		<-ctx.Done()
+		return
+	}
 	go s.serveRPC(ctx)
 	for ctx.Err() == nil {
 		conn, err := listen(s.port)

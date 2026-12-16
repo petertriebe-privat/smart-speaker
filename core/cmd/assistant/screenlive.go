@@ -20,13 +20,16 @@ import (
 // the Fire TV itself) the rule to show what the conversation is about: the user sees it there.
 func (d *device) backendInstructions(req live.Request) string {
 	text := assistant.BackendInstructions(req)
-	if req.Phone || !(board.FireTV || d.svc.screens.On(d.cfg.Settings.Room)) {
+	if req.Phone || !(board.FireTV || board.Web || d.svc.screens.On(d.cfg.Settings.Room)) {
 		return text
 	}
 	// The phone's app reports its screen on only while the assistant's console is open in front (phone/).
 	where := "# The TV in this room\nThe user sees the TV here: it is on."
 	if board.Phone {
 		where = "# The phone's screen\nThe user has the assistant's app open on the phone and sees its screen."
+	}
+	if board.Web {
+		where = "# The browser's screen\nThe user talks with the assistant in the browser and sees its page."
 	}
 	return text + "\n\n" + where + " Decide yourself what is worth " +
 		"seeing and show it with show_on_screen (room '', mode auto), without being asked: a card with the " +
@@ -42,8 +45,8 @@ func (d *device) backendInstructions(req live.Request) string {
 // screenHow: on the TV itself every answer with content is shown, it is what the user looks at;
 // at an Echo with the TV on only what is worth seeing.
 func screenHow() string {
-	if board.Phone {
-		return "Here on the phone show every answer that has content (appointments, weather, lists, routes, " +
+	if board.Phone || board.Web {
+		return "Here on the user's own screen show every answer that has content (appointments, weather, lists, routes, " +
 			"facts with numbers), graphically where you can; a new card replaces the last one. Only greetings " +
 			"and small talk go without a card."
 	}
@@ -87,7 +90,7 @@ type screenLive struct {
 func (d *device) screenCard(seconds int) map[string]any {
 	l := &d.screenLive
 	card := map[string]any{"kind": "status", "name": prompts.Name(), "state": l.state, "user": l.user, "jarvis": l.assistant,
-		"here": board.Android}
+		"here": board.App}
 	if seconds > 0 {
 		card["seconds"] = seconds
 	}
@@ -97,7 +100,7 @@ func (d *device) screenCard(seconds int) map[string]any {
 // screenSend: The assistant's state and words to the TV in its room; on the phone straight to its app
 // (phoneboard.go): over the broker in the data centre the captions lagged behind the words.
 func (d *device) screenSend(card map[string]any) {
-	if board.Phone && d.phoneCard(card) {
+	if (board.Phone || board.Web) && d.phoneCard(card) {
 		return
 	}
 	d.svc.screens.Live(d.cfg.Settings.Room, card)
@@ -105,7 +108,7 @@ func (d *device) screenSend(card map[string]any) {
 
 // captionEvery: captions follow the words at most this often; the phone's app is local.
 func captionEvery() time.Duration {
-	if board.Phone {
+	if board.Phone || board.Web {
 		return 100 * time.Millisecond
 	}
 	return screenCaptionEvery

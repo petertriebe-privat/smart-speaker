@@ -208,3 +208,28 @@ func TestRoomContext(t *testing.T) {
 		t.Fatal("cleared card still in the context")
 	}
 }
+
+// The browser's own screen: no broker, shown only while a page is open, never part of "all".
+func TestLocalScreen(t *testing.T) {
+	s := NewLocal()
+	var shown []string
+	open := false
+	s.SetLocal("Browser", func(p []byte) bool { shown = append(shown, string(p)); return open })
+	s.Room = "Browser"
+	args := map[string]any{"title": "Einkauf", "text": "Milch"}
+	if out := s.run(args, tools.Context{}); !strings.HasPrefix(out, "Error") {
+		t.Errorf("nobody looks: %s", out)
+	}
+	open = true
+	s.LocalOn(true)
+	shown = nil
+	if out := s.run(args, tools.Context{}); strings.HasPrefix(out, "Error") || len(shown) != 1 || !strings.Contains(shown[0], "Einkauf") {
+		t.Errorf("%s, shown %q", out, shown)
+	}
+	if out := s.run(map[string]any{"mode": "clear"}, tools.Context{}); out != "Screen cleared" || shown[1] != "" {
+		t.Errorf("%s, shown %q", out, shown)
+	}
+	if out := s.run(map[string]any{"room": "all", "text": "x"}, tools.Context{}); !strings.HasPrefix(out, "Error") {
+		t.Errorf("all without a broker: %s", out)
+	}
+}
