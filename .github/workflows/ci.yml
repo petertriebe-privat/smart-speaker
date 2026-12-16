@@ -54,7 +54,7 @@ jobs:
           out m5 '^(devices/atoms3r/|shared/prompts/|local/|core/internal/wakeword/)'
           out android '^devices/android/'
           out python '\.py$|^ruff\.toml$|^services/'
-          out shell '\.(sh|script)$|^services/deployer/jarvis-diag$'
+          out shell '\.(sh|script)$|^services/deployer/jarvis-diag$|^services/server-watch/net-watch$'
           out relay '^services/whatsapp-relay/'
           cat "$GITHUB_OUTPUT"
 
@@ -223,7 +223,7 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck
-        run: git ls-files -z '*.sh' '*.script' services/deployer/jarvis-diag | xargs -0 shellcheck -S warning
+        run: git ls-files -z '*.sh' '*.script' services/deployer/jarvis-diag services/server-watch/net-watch | xargs -0 shellcheck -S warning
 
   # The WhatsApp relay (a Cloudflare worker): its syntax.
   relay:

@@ -1,7 +1,8 @@
 # Depot watch (Trade Republic, read only)
 
 Keeps an eye on a Trade Republic depot for the assistant: fetches the holdings rarely, values them
-with public quotes and pushes alerts to the assistant as Home Assistant events. Plan, design and
+with public quotes, analyses them (risk, projection, news, an analyst agent) and pushes alerts to the
+assistant as Home Assistant events. Plan, design and
 state: issue #53; strategies and orders after confirmation: #54.
 
 Trade Republic has no official API. Access goes through [pytr](https://github.com/pytr-org/pytr),
@@ -13,6 +14,7 @@ pinned in `requirements.txt`. Using it may be against Trade Republic's terms.
 |---|---|---|
 | Raspberry Pi (home) | `tr_source.py`, `snapshot.py`, `cli.py`, `install.sh`, `systemd/` | the Trade Republic session; fetches the holdings four times on weekdays and twice on weekends and pushes a snapshot (no cookies, no account numbers) to the server; `portfolio-watch` completes logins requested through the assistant and resumes the session every two hours |
 | Server (VPS) | `server.py`, `quotes.py`, `valuation.py`, `snapshot.py`, `notify.py`, `rules.py`, `Dockerfile` | checks and keeps the snapshots, quotes from Lang & Schwarz and CoinGecko every 15 min, the valuation, MCP tools `portfolio_overview`, `portfolio_positions`, `portfolio_history`, `portfolio_login_start`, `portfolio_login_code`; hints to the assistant through Home Assistant |
+| Server, analysis | `research.py`, `market.py`, `analysis.py`, `news.py`, `analyst.py`, `analyst.md`, `store.py` | daily market data, figures and projection, news and posts, the analyst's runs in OpenHands; MCP tools `portfolio_analysis`, `portfolio_projection`, `portfolio_news`, `portfolio_assessment` ("Analysis" below) |
 
 The server never holds the session: nothing there, the OpenHands agents included, can trade.
 
@@ -35,6 +37,67 @@ stocks, ETFs, funds and bonds; CoinGecko for crypto. Unofficial website endpoint
 answered 429 too often. Each ISIN's source is found once (`mapping.json`) and compared with Trade
 Republic's own price whenever a fresh snapshot arrives: more than 5 % off and the source is not
 used, the position keeps Trade Republic's last price and `portfolio_overview` says so.
+
+## Analysis
+
+After each quote round `research.py` goes on: market data once a day (after 05:00), news every 15
+minutes, forecasts each weekday, the analyst when it is due. Everything it remembers is in
+`research.db` in the state dir. All sources are public and free, without a key:
+
+| What | Source | Requests |
+|---|---|---|
+| daily closes of holdings, world stocks, S&P 500, DAX, gold, silver, US bonds, overnight rate | Lang & Schwarz, back to the listing | one per series and day |
+| daily closes of coins in EUR | Binance public data, else CoinGecko (one year) | one per coin and day |
+| deposit rate, euro yields, EUR/USD | ECB Data Portal | 4 a day |
+| US yields, Fed funds rate, VIX | FRED CSV export (an honest user agent; it refuses a faked browser) | 4 a day |
+| Trump's posts | trumpstruth.org, a public archive | every 15 min |
+| ECB, Fed, Tagesschau, CNBC, MarketWatch, BBC World; reports on Elon Musk | RSS, Google News | every 15 min |
+| news on each single stock and coin held | Google News search by name | every 3 h |
+
+A source that fails is left alone for 15 minutes, doubling up to a day; after HTTP 429 at least six
+hours. Not used: X (reading costs $0.005 per post), Truth Social's own interface (for trading firms),
+GDELT (one request per 5 seconds; a candidate for more world news).
+
+**Figures** (`analysis.py`, standard library only, computed, no model). The basis is the daily return
+today's weights would have had; a day counts if enough of the depot existed. From it: volatility,
+worst fall, bad day and month, beta, share of risk and trend per position, past crises replayed,
+comparison with the benchmarks, sensitivity to US yields.
+
+**Projection.** Months are drawn as whole blocks of 21 trading days from that history, so crashes and
+common moves stay. The history's average return is taken out and replaced by an assumption: ECB deposit
+rate + beta x 4.5 % equity premium, because past averages say little about the future and a depot of
+past winners would promise too much. Inflation 2 %. Both in `assumptions.json`, e.g.
+`{"equity_premium": 0.04, "inflation": 0.02}`. Without cash, distributions, taxes and fees.
+
+**Calibration.** The same method is run for every past month with only the data known then. The factor
+that would have made the 80 % range right widens or narrows the range now (0.7 to 1.6). With a test
+depot (2026-12-16: World ETF, three large stocks, Bitcoin) the range was right in 65 % of 60 months without
+it and in 81 % with it. The factor comes from one-month forecasts; for long horizons it is an
+assumption on the careful side.
+
+**Track record.** Each weekday the statistics' forecasts for 5, 21 and 63 trading days are written down, and
+the analyst's chance for 21 days with each of its reports; when their time is up they are compared with what
+the same weights did. `brier` (0 perfect, 0.25 a coin toss) and the hits of the 80 % range are in
+`portfolio_analysis` and go to the analyst. Forecasts of neighbouring days overlap, so it takes many months until a
+difference between the two means something. This is what improvements are measured with.
+
+**News** (`news.py`) are kept for 90 days if fixed rules find a holding's name or a theme (tariffs, rates,
+inflation, crypto, chips_ai, energy, conflict, markets, metals). A post alone is no hint: most do not
+move anything. Only when the depot moves 1 % or a large position 4 % within three hours after a post or a
+central bank release, the assistant gets one, which says that the cause is not known.
+
+**The analyst** (`analyst.py`, its instructions in `analyst.md`) is **not in use yet**: without
+`OPENHANDS_KEY` it stays off and everything else works. Its OpenHands profile `Finance` is missing here;
+its first start filled the server's memory (16.12.2026, `services/server-watch`), so it comes back only with
+limits for memory and processes. Planned: an OpenHands agent, weekdays
+06:30, Sundays 18:00, after a strong move following a post, and when the user asks. It gets the figures and news in
+percent, no amounts, checks them on the web and answers in a fixed form, which is checked before it is
+kept. It reads strangers' words, so its OpenHands profile may only search and read the web. No buy or sell advice (#54).
+Limits in `analyst.json`, defaults: `{"enabled": true, "runs_per_day": 2, "runs_per_month": 35,
+"cost_per_month": 15, "free_memory_mb": 900}`; the cost is OpenHands' figure in USD, with a subscription only
+a measure of use.
+
+To extend: a benchmark or macro series is a line in `market.py`, a feed or theme one in `news.py`.
 
 ## Read only
 
@@ -94,6 +157,8 @@ login; a rule's hint once per key.
 | lost session | `login`, urgent | the Pi reports `needs_login` | 12 hours |
 | a position moved | `depot_move` | ≥ 5 % today (crypto ≥ 10 % in 24 h), the position ≥ 1 % of the depot | position and trading day |
 | the depot moved | `depot_day` | ≥ 3 % today | trading day |
+| a move after a post | `depot_news` | Trump, the ECB or the Fed published something relevant and within 3 h the depot moved ≥ 1 % or a position (≥ 3 % of the depot) ≥ 4 % | post, at most 2 a day |
+| the analyst | `depot_analysis` | its report says the user should hear it today | day |
 | concentration | `depot_risk` | a single stock or crypto > 20 % of the depot | position and month |
 | loss | `depot_risk` | a single stock or crypto ≥ 30 % below its buy-in | position and month |
 
@@ -120,7 +185,7 @@ the session under a lock (`state/session.lock`).
 ## On the server
 
 ```
-# /opt/portfolio on the server: Dockerfile and the four .py files in src/, then
+# /opt/portfolio on the server: Dockerfile and the files it copies in src/, then
 docker compose up -d --build
 ```
 
@@ -132,11 +197,11 @@ services:
     container_name: portfolio
     restart: unless-stopped
     network_mode: host          # 127.0.0.1:8130, reached through nginx
-    env_file: portfolio.env     # PORTFOLIO_PUSH_TOKEN, PORTFOLIO_READ_TOKEN, HA_URL
+    env_file: portfolio.env     # PORTFOLIO_PUSH_TOKEN, PORTFOLIO_READ_TOKEN, HA_URL, later OPENHANDS_KEY (the analyst)
     volumes:
       - ./data:/data
       - ./ha_token:/run/secrets/ha_token:ro   # owner 10001, 0400: the depot user's token
-    mem_limit: 192m
+    mem_limit: 256m
 ```
 
 nginx, next to the other MCP servers (the MCP SDK checks the host against DNS rebinding):
@@ -160,7 +225,7 @@ enables the timer and the watch. The assistant: `connect_mcp_server` with name `
 
 ```
 pip install -r requirements.txt
-python -m unittest -v test_tr_source test_portfolio test_cli
+python -m unittest -v test_tr_source test_portfolio test_cli test_research
 ```
 
 Offline: fake HTTP, websocket and quote sources, no account.

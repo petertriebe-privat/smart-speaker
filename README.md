@@ -200,6 +200,11 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   it asks for the code from the app (`portfolio_login_start`, `portfolio_login_code`). Big moves
   of a position or the whole depot, a single stock or coin weighing too much and heavy losses go
   to the assistant's initiative as hints *(Echo)*.
+- Depot analysis: risk, past crises replayed, comparison with world stocks, DAX, gold, silver, bonds and
+  interest rates (`portfolio_analysis`); how the depot could develop, as a range, with a savings plan
+  (`portfolio_projection`); relevant news, central banks, Donald Trump's posts and reports on Elon Musk's
+  (`portfolio_news`). Forecasts are checked afterwards. Strong moves after a post go to the initiative
+  *(Echo)*. An analyst agent (`portfolio_assessment`) is prepared, not in use yet. No buy or sell advice.
 
 ### Music and TV
 - Spotify on any Spotify Connect speaker, each Echo one itself *(Echo)*: music, podcasts,
@@ -293,6 +298,7 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
 - Images (`gpt-image-2`) printed, mailed or sent to the chat, right away also during a conversation
   *(Echo, Fire TV; the M5 after it)*, in portrait or landscape (printed sideways on A4); documents
   and CSV/HTML files.
+- The server's network repairs itself when its network service gave up ([services/server-watch](services/server-watch/)).
 - Further MCP servers connected by voice or chat: their tools become the assistant's tools.
 - The server agent (services/agent-mcp; OpenHands with Claude Code or Codex): long tasks on a Linux server,
   reports by Telegram, announced only on a speaker the owner names, a call back on request; with
