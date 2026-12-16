@@ -336,7 +336,7 @@ func main() {
 	}
 	go d.serveControl()
 	go d.showState()
-	d.speaker.Tone(660, 120, 0.15) // ready
+	d.speaker.Tone(660, 120, readyAmp(d.volume))
 	if board.Dot2 {
 		go d.checkDotSpeaker()
 	}
@@ -413,6 +413,16 @@ func (d *device) selfTest() {
 	if err := d.speaker.Queue(make([]int16, audio.SpeakerRate/50)); err != nil {
 		fail("speaker: %v", err)
 	}
+}
+
+// readyAmp: the ready tone's amplitude, never louder than at the default volume (the speaker's gain
+// is level²): updates restart the devices at night, and one may start at full volume.
+func readyAmp(volume int) float64 {
+	const amp, loudest = 0.15, 40.0
+	if over := float64(volume) / loudest; over > 1 {
+		return amp / (over * over)
+	}
+	return amp
 }
 
 // checkDotSpeaker: the ready tone must come back on the ADCs' loopback (after the software

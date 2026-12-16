@@ -89,6 +89,10 @@ type Settings struct {
 	// BTSpeaker: the Echo Dot 2 plays through this Bluetooth speaker (its address, paired once
 	// with btspeaker) while it is in reach, else through its own (#74). "" = its own only.
 	BTSpeaker string `json:"bt_speaker"`
+	// BTSpeakerEntity: that speaker's media player in Home Assistant; its own volume is raised to
+	// BTSpeakerVolume (percent) when it is nearly zero (cmd/assistant/btvolume.go). "" = left alone.
+	BTSpeakerEntity string `json:"bt_speaker_entity"`
+	BTSpeakerVolume int    `json:"bt_speaker_volume"`
 	// Set from Home Assistant (#65, ha.json): WakeSensitivity "niedrig" / "normal" / "hoch" shifts
 	// both wake cutoffs; Night: the night mode HA switches (volume at most NightVolume, the ring
 	// dimmed).
@@ -179,7 +183,7 @@ func Load(secretsPath, settingsPath string) (*Config, error) {
 		StateDir: board.Path("/mnt/data/jarvis", "/data/jarvis"), RunDir: board.Path("/mnt/jarvis", "/run/jarvis"),
 		EchoGate: true, SpotifyName: prompts.Name(),
 		VoicePeak: 120, WakeCutoff: 0.45, WakeCutoffMusic: 0.4, MusicRing: true, WakeWord: true, MemoryLimitMB: 96,
-		SpeakerGainDB: 12, NightVolume: 25,
+		SpeakerGainDB: 12, BTSpeakerVolume: 60, NightVolume: 25,
 	}}
 	data, err := os.ReadFile(secretsPath)
 	if err != nil {

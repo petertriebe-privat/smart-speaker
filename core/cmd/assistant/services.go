@@ -346,6 +346,9 @@ func (d *device) setupServices() {
 		r.AddProvider(ha.Provider())
 		go ha.Run()
 		haautomations.New(ha).AddTools(r)
+		if d.cfg.Settings.BTSpeaker != "" && d.cfg.Settings.BTSpeakerEntity != "" {
+			go d.watchBTVolume(ha) // btvolume.go
+		}
 	}
 	// Further MCP servers the admin connected (connect_mcp_server); config in state_dir/mcp.json.
 	s.mcp = mcpservers.New()
