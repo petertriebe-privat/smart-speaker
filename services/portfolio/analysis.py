@@ -140,7 +140,7 @@ def calibrate(returns, annual, train=MIN_DAYS, horizon=MONTH):
     """What the projection would have said at the end of each past month, from the days before only.
     For each month: the width factor its 80 % range needed to contain what came. The 80 % quantile
     of those is the factor to use now; "hit" counts months inside the range when each used only
-    the factor known by then."""
+    the factor known by then, and is None below 12 such months: 2 of 4 says nothing."""
     needed, hits, raw = [], [], 0
     for end in range(train, len(returns) - horizon + 1, horizon):
         past = returns[max(0, end - 2000):end]
@@ -157,7 +157,7 @@ def calibrate(returns, annual, train=MIN_DAYS, horizon=MONTH):
         needed.append(need)
     n = len(needed)
     return {"width": round(_width(needed), 2), "months_tested": n,
-            "range_80_hit_pct": round(100 * sum(hits) / len(hits)) if hits else None,
+            "range_80_hit_pct": round(100 * sum(hits) / len(hits)) if len(hits) >= 12 else None,
             "uncalibrated_hit_pct": round(100 * raw / n) if n else None}
 
 

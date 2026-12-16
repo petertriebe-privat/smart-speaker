@@ -194,6 +194,8 @@ class AnalysisTest(unittest.TestCase):
         self.assertGreater(c["months_tested"], 100)
         self.assertTrue(0.8 <= c["width"] <= 1.3, c)
         self.assertTrue(68 <= c["range_80_hit_pct"] <= 92, c)
+        few = analysis.calibrate(steps(walk(days, 7))[1:analysis.MIN_DAYS + 28 * analysis.MONTH + 1], 0.06)
+        self.assertEqual((few["months_tested"], few["range_80_hit_pct"]), (28, None))  # 4 months judged
         short = analysis.calibrate(steps(WORLD)[1:700], 0.06)
         self.assertEqual((short["width"], short["range_80_hit_pct"]), (1.0, None))  # too few months
 
