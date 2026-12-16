@@ -123,7 +123,7 @@ var tvSkipped = map[string]bool{"muted": true, "ring_brightness": true, "wake_se
 
 // tvEntities drops them on the Fire TV and retires those an earlier version announced.
 func tvEntities(id string, list []hamqtt.Entity) (kept []hamqtt.Entity, retired []string) {
-	if !board.Android {
+	if !board.App {
 		return list, nil
 	}
 	for _, e := range list {
@@ -138,7 +138,7 @@ func tvEntities(id string, list []hamqtt.Entity) (kept []hamqtt.Entity, retired 
 
 func (d *device) startTVAudio() {
 	if !audio.OnTV() {
-		log.Print("[Audio] Android app: JARVIS_AUDIO missing, no microphone or speaker")
+		log.Print("[Audio] app: JARVIS_AUDIO missing, no microphone or speaker")
 		return
 	}
 	d.mic = audio.TVMic()

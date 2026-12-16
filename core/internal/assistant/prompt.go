@@ -180,6 +180,8 @@ func BackendInstructions(req live.Request) string {
 		text += prompts.Text("DELEGATION_TV_CONTEXT") // the TV is this device (devices/android)
 	case board.Phone:
 		text += prompts.Text("DELEGATION_PHONE_CONTEXT") // the user's phone, in no room (#75)
+	case board.Web:
+		text += prompts.Text("DELEGATION_WEB_CONTEXT") // the browser, in no room (devices/web)
 	}
 	if Rules != nil {
 		text += Rules(req.Person, true)
@@ -205,6 +207,8 @@ func deviceAbilities() string {
 		return prompts.Text("LIVE_TV_ABILITIES")
 	case board.Phone:
 		return prompts.Text("LIVE_PHONE_ABILITIES")
+	case board.Web:
+		return prompts.Text("LIVE_WEB_ABILITIES")
 	}
 	return prompts.Text("LIVE_ECHO_ABILITIES") + bluetoothAbilities()
 }

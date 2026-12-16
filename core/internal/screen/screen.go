@@ -66,6 +66,9 @@ type Service struct {
 	// Device: this the assistant's name, for what it leaves in a room (recent.go).
 	Device string
 
+	local   func(payload []byte) bool // the screen of this device itself (SetLocal), id localID
+	localID string
+
 	pub     publisher
 	mu      sync.Mutex
 	screens map[string]status      // by room id
@@ -97,6 +100,65 @@ func New(url, user, password, clientID string) *Service {
 
 func newService(pub publisher) *Service {
 	return &Service{pub: pub, screens: map[string]status{}, acks: map[string]chan string{}, recent: map[string]recent{}}
+}
+
+// SetLocal: this device has a screen of its own in room (the browser, webboard.go), reached through
+// show instead of the broker; show says whether somebody is there to see it. LocalOn switches it.
+// A card's "clear" comes as nil.
+func (s *Service) SetLocal(room string, show func(payload []byte) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.local, s.localID = show, mqtt.TopicID(room)
+	s.screens[s.localID] = status{State: "offline", Room: room}
+}
+
+// LocalOn: somebody looks at the local screen now, or nobody does.
+func (s *Service) LocalOn(on bool) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.local == nil {
+		return
+	}
+	st := s.screens[s.localID]
+	st.State, st.Display = "offline", "off"
+	if on {
+		st.State, st.Display = "online", "on"
+	}
+	s.screens[s.localID] = st
+}
+
+// NewLocal: a service without a broker, for a device with a screen of its own only.
+func NewLocal() *Service { return newService(nil) }
+
+func (s *Service) isLocal(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.local != nil && id == s.localID
+}
+
+// showLocal: show_on_screen on this device's own screen.
+func (s *Service) showLocal(args map[string]any, mode string) string {
+	if mode == "clear" {
+		s.local(nil)
+		return "Screen cleared"
+	}
+	c, errText := cardOf(args, mode)
+	if errText != "" {
+		return errText
+	}
+	note := ""
+	if total, dropped := checkPictures(&c); dropped > 0 {
+		note = fmt.Sprintf(" (%d of %d pictures did not load and were left out)", dropped, total)
+	}
+	payload, _ := json.Marshal(c)
+	if !s.local(payload) {
+		return "Error: nobody has the page open right now"
+	}
+	s.publishRecent(s.localID, "shown", summary(c))
+	return "Shown on the user's screen" + note
 }
 
 func (s *Service) receive(topic string, payload []byte) {
@@ -143,7 +205,7 @@ func (s *Service) Live(room string, card map[string]any) {
 	s.mu.Lock()
 	var ids []string
 	for id, st := range s.screens {
-		if st.ready() && (room == "" || id == mqtt.TopicID(room)) {
+		if st.ready() && id != s.localID && (room == "" || id == mqtt.TopicID(room)) {
 			ids = append(ids, id)
 		}
 	}
@@ -200,7 +262,7 @@ func (s *Service) toAll(args map[string]any, mode string) string {
 	s.mu.Lock()
 	var rooms, ids []string
 	for id, st := range s.screens {
-		if st.ready() {
+		if st.ready() && id != s.localID {
 			topic := prefix + id + "/show"
 			if mode == "clear" {
 				topic = prefix + id + "/clear"
@@ -292,12 +354,15 @@ func describe(st status) string {
 }
 
 func (s *Service) run(args map[string]any, ctx tools.Context) string {
-	if s.pub == nil {
-		return "Error: no MQTT connection"
-	}
 	mode := cmp.Or(tools.String(args, "mode"), "auto")
 	if mode != "auto" && mode != "overlay" && mode != "fullscreen" && mode != "clear" {
 		return "Error: mode is auto, overlay, fullscreen or clear"
+	}
+	if id, _, errText := s.find(cmp.Or(tools.String(args, "room"), ctx.Room, s.Room)); errText == "" && s.isLocal(id) {
+		return s.showLocal(args, mode)
+	}
+	if s.pub == nil {
+		return "Error: no MQTT connection"
 	}
 	if strings.EqualFold(tools.String(args, "room"), "all") {
 		return s.toAll(args, mode)

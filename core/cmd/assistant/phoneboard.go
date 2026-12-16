@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"echo-assistant/internal/audio"
+	"echo-assistant/internal/board"
 	"echo-assistant/internal/config"
 	"echo-assistant/internal/errorlog"
 	"echo-assistant/internal/hometunnel"
@@ -156,6 +157,10 @@ func (d *device) phoneKeysOnce() error {
 	defer close(done)
 	phoneLink.Store(p)
 	defer phoneLink.CompareAndSwap(p, nil)
+	if board.Web {
+		d.webConnected()
+		defer d.webGone()
+	}
 	go d.phoneMic(p, done)
 	go func() {
 		for {
@@ -172,7 +177,7 @@ func (d *device) phoneKeysOnce() error {
 	}()
 	button := false // the hold started a conversation: let go ends the button's press
 	sc := bufio.NewScanner(conn)
-	sc.Buffer(make([]byte, 64<<10), 1<<20) // a tool's answer (the messages) may be long
+	sc.Buffer(make([]byte, 64<<10), webLineMax) // a tool's answer may be long, a file in the browser's chat longer
 	for sc.Scan() {
 		d.phoneKey(strings.TrimSpace(sc.Text()), &button)
 	}
@@ -216,6 +221,9 @@ func (d *device) phoneKey(key string, button *bool) {
 	if strings.HasPrefix(key, "result ") {
 		phoneToolResult(key) // phonetools.go
 		return
+	}
+	if board.Web && d.webKey(key) {
+		return // webboard.go
 	}
 	switch key {
 	case "tap":

@@ -1,0 +1,87 @@
+# The assistant in the browser
+
+A page of its own for the assistant, reachable from everywhere: written conversations first, and
+talking with the HUD of the Android apps. It runs on a server, not at home. First version: local
+tests done, not yet installed on a server.
+
+```
+browser ──https──> reverse proxy ──> webgate ──TCP on localhost──> assistant (core/, JARVIS_BOARD=web)
+                                     passkeys                      OpenAI; the home over the home gateway
+```
+
+| Part | File | What it does |
+|---|---|---|
+| Page | `static/` | Plain ES modules, no build step: `app.js` (sign-in, conversations, chat), `markdown.js`, `passkey.js`, `voice.js` and `worklet.js` (microphone, loudspeaker) |
+| HUD | `../android/shared/src/main/assets` | The Android apps' page in a frame, served under `/hud/`; not copied |
+| Gateway | `core/cmd/webgate`, `core/internal/webgate` | The only part the internet reaches: passkeys and sessions (`auth.go`), joins pages and assistant (`hub.go`), serves the files (`server.go`) |
+| Chat | `core/internal/webchat` | Several conversations per person with title and history; the answer as it is written, stop, files |
+| Board | `core/cmd/assistant/webboard.go` | The assistant's side of the gateway; its lines are described there |
+| Stand-in | `core/cmd/webdemo` | A played assistant for trying out the page: no keys, no costs |
+
+## How it behaves
+
+- **Conversations** lie in `webchat/` in the assistant's state directory, at most 300 per person. One
+  that was quiet for a while goes to the shared memory like a conversation at a speaker, and can still
+  be continued. Deleting one removes the history, not what the assistant remembered from it.
+- **Context** is OpenAI's thread (`previous_response_id`). After a stopped or failed answer, or when OpenAI no
+  longer has the thread, the next message carries the last messages along. A question is repeated by
+  itself only if no tool has run yet: nothing is sent or switched twice.
+- **Files** up to 8 MB; pictures are scaled down in the browser, which also drops the place they were
+  taken at. Only a preview is kept.
+- **Talking** uses the phone's rules: tap to talk and to end, hold for push to talk. One page at a
+  time has the conversation; a second one takes it over. Closing the page ends it. There is no wake word.
+- The assistant in the browser is never the household's primary and never takes the landline.
+
+## Signing in
+
+With a passkey only. A new device is let in with an eight-digit code that the assistant sends to the
+owner by Telegram: valid 10 minutes, 5 tries, 5 codes an hour, and only in the browser that asked for
+it. A session ends after 30 days without use, at the latest after 180. "Geräte" lists the passkeys; removing
+one closes its open pages at once.
+
+What protects the page:
+
+- The gateway holds no keys of the household. It sets the person of every request from the session;
+  whatever the page claims is dropped.
+- Cookies are `__Host-`, `HttpOnly`, `SameSite=Strict`; requests of other pages and for other host names are refused;
+  only hashes of the session tokens are stored.
+- The chat page loads nothing from elsewhere (Content Security Policy). An answer can carry text from a mail or a
+  web page, and a picture's address in it would be a way out for the conversation: pictures in answers
+  are shown as links.
+
+Not there yet: a confirmation by click for doors, alarm and messages, a daily cost limit, and access for
+further people.
+
+## Running it
+
+```sh
+cd core
+go build ./cmd/webgate ./cmd/assistant
+webgate -listen 127.0.0.1:8140 -core 127.0.0.1:47160 -origin https://assistant.example.org -state <dir> \
+  -web ../devices/web/static -hud ../devices/android/shared/src/main/assets
+JARVIS_BOARD=web JARVIS_AUDIO=127.0.0.1:47160 assistant -secrets <file> -settings <file> -ctl <socket>
+```
+
+- `-core` must never be reachable from outside: whoever connects there is the assistant.
+- `-origin` is the exact address in the browser; passkeys are bound to its host name. Without
+  https only `localhost` works. The reverse proxy passes on `Host` and WebSockets (`/ws`) and takes
+  messages of 12 MB.
+- Settings: `state_dir`, `run_dir`, `room`, and a higher `memory_limit_mb` than the Echo's 96: a file of 8 MB is held
+  several times in memory while it is sent.
+- `-log-code` writes the sign-in code to the log, when no messenger is set up.
+
+## Tests
+
+`go test ./internal/webgate ./internal/webchat` covers sign-in (with a software passkey), sessions, the lines
+between page and assistant, and the conversations. The page itself:
+
+```sh
+cd devices/web/tests
+npm install && npx playwright-core install chromium
+npm test
+```
+
+It builds the gateway and the stand-in, and runs sign-in, chat, Markdown with injection attempts, files,
+stop, a second page, voice with a played microphone and the phone's layout in Chromium. The
+screenshots' folder is printed at the end. Not covered: a real loudspeaker's echo in the microphone,
+Safari and Firefox.

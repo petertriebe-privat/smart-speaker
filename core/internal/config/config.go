@@ -202,6 +202,11 @@ func Load(secretsPath, settingsPath string) (*Config, error) {
 			}
 		}
 	}
+	if board.Web {
+		// Whatever the files say: the assistant in the browser never leads the household, and
+		// nothing in the data centre listens for a wake word.
+		c.Settings.Primary, c.Settings.NoLead, c.Settings.WakeWord = false, true, false
+	}
 	if c.Secrets.String("OPENAI_API_KEY") == "" {
 		return nil, fmt.Errorf("secrets: OPENAI_API_KEY missing")
 	}
