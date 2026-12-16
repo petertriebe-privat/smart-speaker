@@ -90,6 +90,9 @@ The values are in `local/web/web.env` (git-ignored; what it needs stands in `ins
 - `server_secrets.py` names the keys that go there; everything else stays at home. They lie in
   `/etc/assistant-web/secrets.json`, readable by root only. Whoever gets hold of the server has them, so a
   server that is no longer trusted: take `web` off `DEVICES` (it loses the house at once), then renew the keys.
+- The primary's logins (Google, connected services) are taken over, the mirror of its whole state is not kept here.
+  A copy of the long-term memory, restored from the backup as on every device, does lie in `/var/lib/assistant-web`.
+  In Home Assistant the page is no device.
 - `install.sh` keeps the version before and goes back to it when the new one does not come up.
 - Log: `journalctl -u assistant-web -u assistant-gate`; console: `/opt/assistant-web/current/assistant -ctl
   /run/assistant-web/ctl.sock ctl status`, as root.

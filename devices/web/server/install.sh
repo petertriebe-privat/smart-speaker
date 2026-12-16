@@ -59,7 +59,7 @@ for f in assistant-gate.service assistant-web.service nginx.conf.tmpl; do
 done
 cat > "$tmp/files/etc/settings.json" <<EOF
 {"state_dir": "/var/lib/assistant-web", "run_dir": "/run/assistant-web", "room": "Browser", "name": "Browser",
- "volume": 100, "memory_limit_mb": 300, "no_lead": true, "primary": false, "wake_word": false}
+ "volume": 100, "memory_limit_mb": 300, "echo_gate": false, "no_lead": true, "primary": false, "wake_word": false}
 EOF
 
 if [ -n "$secrets" ]; then

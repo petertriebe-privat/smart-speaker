@@ -156,7 +156,7 @@ func (d *device) watchRole() {
 		if d.peers.Leader() != nil {
 			lastPrimary = time.Now()
 			every := mirrorEvery
-			if board.Phone {
+			if board.Phone || board.Web {
 				every = phoneQuietEvery // 1.3 MB every 2 min on the phone's Wi-Fi; it never takes over
 			}
 			if time.Since(lastMirror) > every {
@@ -289,6 +289,10 @@ func (d *device) pullMirror() error {
 	var st stateFiles
 	if err := json.Unmarshal(out, &st); err != nil {
 		return err
+	}
+	if board.Web { // it never takes over: the household's memory is not left on a server's disk
+		d.applyLogins(st.Files)
+		return nil
 	}
 	dir := d.cfg.Settings.StateDir
 	tmp := filepath.Join(dir, mirrorDir+".new")

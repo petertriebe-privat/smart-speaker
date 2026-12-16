@@ -68,6 +68,9 @@ func macID(list []net.Interface) string {
 const haEvents = "events"
 
 func (d *device) setupHADevice() {
+	if board.Web { // a page is no device of the house: nothing to switch or to place in a room
+		return
+	}
 	sec := d.cfg.Secrets
 	url := sec.String("MQTT_URL")
 	if url == "" {
