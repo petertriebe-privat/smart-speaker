@@ -1,0 +1,10 @@
+[Unit]
+Description=Bring the network back when systemd-networkd gave up
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/default/net-watch
+RuntimeDirectory=net-watch
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/local/sbin/net-watch
+TimeoutStartSec=45

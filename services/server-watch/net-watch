@@ -1,0 +1,24 @@
+#!/bin/sh
+# Brings the server's network back when systemd-networkd gave up on it. Run every minute by
+# net-watch.timer; does nothing while there is a default route. First the interface is configured
+# again, from the third minute on networkd is restarted.
+set -u
+state="${RUNTIME_DIRECTORY:-/run/net-watch}/missing"
+
+if [ -n "$(ip -4 route show default)" ]; then
+    if [ -e "$state" ]; then
+        echo "the default route is back"
+        rm -f "$state"
+    fi
+    exit 0
+fi
+
+interface="${NET_WATCH_INTERFACE:?the interface to configure again}"
+count=$(($(cat "$state" 2>/dev/null || echo 0) + 1))
+echo "$count" > "$state"
+if [ "$count" -lt 3 ]; then
+    echo "no default route (check $count): configuring $interface again"
+    exec networkctl reconfigure "$interface"
+fi
+echo "no default route (check $count): restarting systemd-networkd"
+exec systemctl restart systemd-networkd

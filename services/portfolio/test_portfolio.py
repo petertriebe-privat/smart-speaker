@@ -368,7 +368,8 @@ class ServerTest(unittest.TestCase):
         self.now = T0 + timedelta(minutes=5)
         self.src = FakeSources()
         self.hints = []
-        server.state = server.State(self.tmp.name, get_json=self.src, clock=lambda: self.now, hints=FakeHints(self.hints))
+        server.state = server.State(self.tmp.name, get_json=self.src, clock=lambda: self.now, hints=FakeHints(self.hints),
+                                    get_text=self.src)  # fails on any URL it does not know
         server.state.quotes.pause = 0
         server.mcp._session_manager = None  # the SDK runs a session manager once per instance
         from starlette.testclient import TestClient
@@ -377,6 +378,7 @@ class ServerTest(unittest.TestCase):
 
     def tearDown(self):
         self.client.__exit__(None, None, None)
+        server.state.research.store.close()
         self.tmp.cleanup()
 
     def push(self, body, token="push-t"):

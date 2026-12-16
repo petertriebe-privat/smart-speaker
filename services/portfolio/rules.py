@@ -40,18 +40,19 @@ class Hint:
     hours: int  # how long it matters
 
 
-def load(path):
-    """The thresholds: DEFAULTS, overridden by a rules.json with known keys and numbers."""
-    limits = dict(DEFAULTS)
+def load(path, defaults=None):
+    """The thresholds: defaults (DEFAULTS), overridden by a JSON file with known keys and numbers."""
+    defaults = DEFAULTS if defaults is None else defaults
+    limits = dict(defaults)
     try:
         given = json.loads(Path(path).read_text(encoding="utf-8"))
     except OSError:
         return limits
     except ValueError:
-        log.warning("rules.json is not JSON: the defaults apply")
+        log.warning("%s is not JSON: the defaults apply", Path(path).name)
         return limits
     for k, v in (given if isinstance(given, dict) else {}).items():
-        if k in DEFAULTS and isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+        if k in defaults and isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
             limits[k] = v
     return limits
 
