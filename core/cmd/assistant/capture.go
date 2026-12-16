@@ -123,7 +123,7 @@ func (d *device) toggle() {
 	case d.session.Open():
 		d.session.Close()
 	default:
-		d.listen(live.Request{})
+		d.listen(live.Request{Person: d.web.talking()}) // the browser's user has signed in (webboard.go)
 	}
 }
 
@@ -272,7 +272,7 @@ func (d *device) feedCapture(pcm []int16) {
 			// Someone speaks: GPT Live connects ahead, without audio, while the device decides
 			// (~3 s it would otherwise add to every question; a start nobody speaks to costs
 			// nothing, one with noise or a quick command a few seconds of GPT Live).
-			d.session.Start(live.Request{Wake: c.req.Wake, Decided: true, Warm: true})
+			d.session.Start(live.Request{Wake: c.req.Wake, Person: c.req.Person, Decided: true, Warm: true})
 		}
 		c.voiceEnd = len(c.all)
 		if c.voiceStart.IsZero() {

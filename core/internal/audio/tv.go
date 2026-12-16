@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -23,6 +24,16 @@ import (
 //
 // The phone app (board.Phone) speaks the same protocol.
 var tvAddr = os.Getenv("JARVIS_AUDIO")
+
+// dialApp: the app's side; on the browser's server the gateway's Unix socket (a path), which only the
+// assistant's user may open.
+func dialApp() (net.Conn, error) {
+	network := "tcp"
+	if strings.HasPrefix(tvAddr, "/") {
+		network = "unix"
+	}
+	return net.DialTimeout(network, tvAddr, 3*time.Second)
+}
 
 // OnTV: the app plays and records (JARVIS_AUDIO set).
 func OnTV() bool { return tvAddr != "" }
@@ -50,7 +61,7 @@ func (t *tvMic) run() {
 }
 
 func (t *tvMic) read() error {
-	conn, err := net.DialTimeout("tcp", tvAddr, 3*time.Second)
+	conn, err := dialApp()
 	if err != nil {
 		return err
 	}
@@ -74,7 +85,7 @@ func (t *tvMic) read() error {
 
 // AppKeys opens the phone app's button connection.
 func AppKeys() (net.Conn, error) {
-	conn, err := net.DialTimeout("tcp", tvAddr, 3*time.Second)
+	conn, err := dialApp()
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +98,7 @@ func AppKeys() (net.Conn, error) {
 
 // tvStream opens a playback stream in the app.
 func tvStream(rate, channels int, name string) (io.WriteCloser, error) {
-	conn, err := net.DialTimeout("tcp", tvAddr, 3*time.Second)
+	conn, err := dialApp()
 	if err != nil {
 		return nil, fmt.Errorf("TV speaker: %w", err)
 	}

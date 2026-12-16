@@ -33,6 +33,8 @@ type Context struct {
 	// Conversation: the voice conversation the call comes from (nil outside one). Several run at
 	// once (speaker and phone): tools like end_call act on their own.
 	Conversation Conversation
+	// Stop, if set, is closed when the user stops the run the call belongs to.
+	Stop <-chan struct{}
 	// Record, if set, takes the call instead of the tool (the evaluation: what the model would
 	// call, after the permission checks, without doing it) and returns the tool's stand-in output.
 	Record func(name, arguments string) string
@@ -76,6 +78,10 @@ type Registry struct {
 	// Observe, if set, hears every call that ran here and did not fail (after it returned): for
 	// the behaviour log (memory/behaviour.go). Not for calls run on another device or recorded.
 	Observe func(name, arguments string, ctx Context, out string)
+
+	// Approve, if set, decides on every call before it runs, here or on another device: "" = go ahead,
+	// otherwise the output for the model. It may wait for the user (the browser's click).
+	Approve func(name string, args map[string]any, ctx Context) string
 
 	mu      sync.Mutex
 	entries []entry
@@ -240,6 +246,9 @@ func (r *Registry) call(name, arguments string, ctx Context) (string, bool) {
 			if ctx.Record != nil {
 				return ctx.Record(name, arguments), false
 			}
+			if refused := r.approve(name, args, ctx); refused != "" {
+				return refused, false
+			}
 			if remote && remoteRun != nil {
 				out, err := remoteRun(name, arguments, ctx)
 				if err == nil {
@@ -265,9 +274,19 @@ func (r *Registry) call(name, arguments string, ctx Context) (string, bool) {
 		if ctx.Record != nil {
 			return ctx.Record(name, arguments), false
 		}
+		if refused := r.approve(name, args, ctx); refused != "" {
+			return refused, false
+		}
 		return p.Call(name, args, ctx), true
 	}
 	return "Error: unknown function", false
+}
+
+func (r *Registry) approve(name string, args map[string]any, ctx Context) string {
+	if r.Approve == nil {
+		return ""
+	}
+	return r.Approve(name, args, ctx)
 }
 
 // Int reads an integer argument (JSON numbers are float64).

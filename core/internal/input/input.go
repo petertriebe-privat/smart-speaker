@@ -42,7 +42,7 @@ type Event struct {
 
 // Run reads both devices and sends events until the process ends.
 func Run(out chan<- Event) {
-	if board.Android {
+	if board.App {
 		return // no buttons: the remote's keys reach the app
 	}
 	if board.Dot2 {
@@ -55,7 +55,7 @@ func Run(out chan<- Event) {
 
 // MutedNow reads the hardware mute latch (EVIOCGKEY on the buttons' device).
 func MutedNow() (bool, error) {
-	if board.Android {
+	if board.App {
 		return false, nil
 	}
 	if board.Dot2 {

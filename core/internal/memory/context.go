@@ -196,6 +196,8 @@ func channelLabel(channel string) string {
 		return "WhatsApp"
 	case Email:
 		return "E-Mail"
+	case Web:
+		return "Chat im Browser"
 	case CallFor:
 		return "Telefonat im Auftrag"
 	case PhoneSelf:

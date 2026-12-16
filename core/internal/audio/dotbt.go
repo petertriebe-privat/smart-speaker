@@ -45,6 +45,15 @@ func OutputGain(volumeGain float64) float64 {
 	return volumeGain
 }
 
+// DotBluetoothPlays: whether the Bluetooth speaker plays the Dot's mix right now.
+func DotBluetoothPlays() bool {
+	if dot == nil {
+		return false
+	}
+	b := dot.bt.Load()
+	return b != nil && b.active.Load()
+}
+
 // SetDotBluetoothVolume hands the assistant's volume (0..100) to the Bluetooth speaker.
 func SetDotBluetoothVolume(level int) {
 	if dot == nil {

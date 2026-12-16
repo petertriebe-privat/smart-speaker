@@ -346,6 +346,9 @@ func (d *device) setupServices() {
 		r.AddProvider(ha.Provider())
 		go ha.Run()
 		haautomations.New(ha).AddTools(r)
+		if d.cfg.Settings.BTSpeaker != "" && d.cfg.Settings.BTSpeakerEntity != "" {
+			go d.watchBTVolume(ha) // btvolume.go
+		}
 	}
 	// Further MCP servers the admin connected (connect_mcp_server); config in state_dir/mcp.json.
 	s.mcp = mcpservers.New()
@@ -421,8 +424,14 @@ func (d *device) setupServices() {
 	yt.AddTools(r)
 	// Cards on the TV through the assistant app on the Fire TVs (#108); a dark one is woken over ADB.
 	if screens := screen.New(secrets.String("MQTT_URL"), secrets.String("MQTT_USER"),
-		secrets.String("MQTT_PASSWORD"), "screen_"+haDeviceID()); screens != nil {
-		screens.Room = d.cfg.Settings.Room
+		secrets.String("MQTT_PASSWORD"), "screen_"+haDeviceID()); screens != nil || board.Web {
+		if board.Web { // the page is a screen of its own, with a broker or without
+			if screens == nil {
+				screens = screen.NewLocal()
+			}
+			screens.SetLocal(cmp.Or(d.cfg.Settings.Room, "Browser"), d.webShow)
+		}
+		screens.Room = cmp.Or(d.cfg.Settings.Room, map[bool]string{true: "Browser"}[board.Web])
 		screens.Device = cmp.Or(d.cfg.Settings.Name, d.cfg.Settings.SpotifyName, prompts.Name())
 		// The card on the TV here and the room's last conversation, for the next one (recent.go)
 		assistant.RoomContext = func() string { return screens.RoomContext(d.cfg.Settings.Room) }
@@ -577,7 +586,7 @@ func (d *device) addLiveTools() {
 	// The user's mobile phone over Bluetooth (#51): oFono on the system bus; idle while ofonod is
 	// not running. Not tied to the landline, so also on a secondary device.
 	// The Dot's kernel has no Bluetooth stack (raw H4 only): no mobile phone, no pairing there.
-	if !board.Dot2 && !board.Android { // no Bluetooth stack for the assistant on the Dot and in the Android apps
+	if !board.Dot2 && !board.App { // no Bluetooth stack for the assistant on the Dot and in the Android apps
 		s.phone.EnableMobile()
 	}
 	s.phone.AddTools(d.registry)
@@ -594,7 +603,7 @@ func (d *device) addLiveTools() {
 	go s.phone.RunMobile(context.Background())
 	// Pairing by voice: the number to compare must reach the user while the phone waits, so
 	// without an open conversation the assistant starts one with it.
-	if !board.Dot2 && !board.Android {
+	if !board.Dot2 && !board.App {
 		s.bluetooth = bluetooth.New(bluetooth.Deps{Ask: func(text string) {
 			if d.session.Open() {
 				d.session.Commentary(text)
@@ -658,6 +667,9 @@ func (d *device) addLiveTools() {
 // requestConversation: a conversation the assistant was asked to start: once nothing else runs at the
 // speaker; one that does not insist is dropped after SPEAKER_START_WINDOW_MS.
 func (d *device) requestConversation(req live.Request) string {
+	if board.Web { // nobody may be there to hear it, and the open session costs by the minute
+		return "Error: in the browser only the user starts a spoken conversation; write it into the answer, or send a message."
+	}
 	who := d.svc.people.Name(req.Person)
 	if who == "" {
 		who = "whoever is there"

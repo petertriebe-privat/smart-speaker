@@ -45,6 +45,9 @@ func (d *device) setupRooms() {
 // with a presence sensor (the M5) also says whether someone is in its room, so an announcement
 // can go where someone is.
 func (d *device) speakersText() string {
+	if d.peers == nil {
+		return ""
+	}
 	describe := func(name, room string, primary bool, occupied *bool) string {
 		var extra []string
 		if room != "" {

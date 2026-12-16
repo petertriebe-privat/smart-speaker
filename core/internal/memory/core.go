@@ -43,6 +43,7 @@ const (
 	Telegram   = "telegram"
 	WhatsApp   = "whatsapp"
 	Email      = "email"
+	Web        = "web"        // the chat in the browser (internal/webchat)
 	CallFor    = "call_for"   // The assistant called someone else for the user
 	PhoneSelf  = "phone_self" // the user called someone themselves over the speaker (dial_for_me)
 	Guest      = "guest"      // a number not released called

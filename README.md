@@ -11,10 +11,11 @@ device or on several that work together as one assistant.
 | Amazon Echo Dot 2nd gen (rooted, own Linux, Go) | [devices/echo](devices/echo/) | [Unlock and setup](devices/echo/hardware/dot2/README.md) |
 | Fire TV stick: the assistant's screen and an assistant of its own (Android app, Java + core) | [devices/android](devices/android/) | [Install](devices/android/README.md#install) |
 | Android phone: an assistant of its own with the TV's HUD (Android app, Java + core; first version) | [devices/android](devices/android/) | [Install](devices/android/README.md#the-phone-app) |
+| Browser: written conversations and talking, from everywhere (a page + core on a server; first version) | [devices/web](devices/web/) | [Running it](devices/web/README.md#on-a-server) |
 
 | Shared part | Folder |
 |---|---|
-| The assistant's Go program, running on the Echos, the Fire TV and the phone | [core](core/) |
+| The assistant's Go program, running on the Echos, the Fire TV, the phone and the browser's server | [core](core/) |
 | Persona and prompts, one source for every device | [shared/prompts](shared/prompts/) |
 | Servers next to the devices (MCP servers, agent and its skill, WhatsApp relay, deployer, home gateway) | [services](services/) |
 | Wake word training, Google and Spotify login, cost report | [tools](tools/) |
@@ -199,12 +200,19 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   it asks for the code from the app (`portfolio_login_start`, `portfolio_login_code`). Big moves
   of a position or the whole depot, a single stock or coin weighing too much and heavy losses go
   to the assistant's initiative as hints *(Echo)*.
+- Depot analysis: risk, past crises replayed, comparison with world stocks, DAX, gold, silver, bonds and
+  interest rates (`portfolio_analysis`); how the depot could develop, as a range, with a savings plan
+  (`portfolio_projection`); relevant news, central banks, Donald Trump's posts and reports on Elon Musk's
+  (`portfolio_news`). Forecasts are checked afterwards. Strong moves after a post go to the initiative
+  *(Echo)*. An analyst agent (`portfolio_assessment`) is prepared, not in use yet. No buy or sell advice.
 
 ### Music and TV
 - Spotify on any Spotify Connect speaker, each Echo one itself *(Echo)*: music, podcasts,
   audiobooks, moving between speakers, playlists, liked songs, history, mixes the assistant puts together;
   per person with their own account; music gets quiet while the assistant listens or talks. On a
   phone it checks that the music really starts, and says why not (the phone's battery saver).
+- A Bluetooth speaker nearby as the assistant's voice, its own volume raised through Home
+  Assistant when it is nearly zero *(Echo Dot 2)*.
 - YouTube on any TV in the LAN (DIAL and the Lounge API), pause and seek, summaries.
 - Fire TV: films and series by title, apps, on/off, remote keys.
 - The TV as the assistant's screen *(Echo, Fire TV)*: "zeig mir …" shows it on the TV in the room (or a
@@ -263,6 +271,13 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   phone itself; the watch shows where, the state and the answer.
   Away from home on mobile data too, without a VPN: the house's services over the home gateway
   (the Pi) and the VPS, with a client certificate per phone ([services/home-gateway](services/home-gateway/README.md)).
+- The assistant in the browser *(Browser, first version)*: several written conversations with titles and
+  history, the same on every computer and phone; the answer appears as it is written, with
+  the tool at work, and can be stopped; tables, lists and code; pictures and files by button, paste or
+  drop. Talking with the HUD and hologram as in the phone app (tap or hold). Sign-in with a
+  passkey; a new device needs a code sent to the owner. Doors, the alarm, calls, messages to others and
+  changes to the household's setup wait for a click that shows what will happen. What was written goes to the shared memory
+  ([devices/web](devices/web/README.md)).
 - The Echo's ring as a music display *(Echo)*.
 
 ### Household and rights
@@ -283,6 +298,7 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
 - Images (`gpt-image-2`) printed, mailed or sent to the chat, right away also during a conversation
   *(Echo, Fire TV; the M5 after it)*, in portrait or landscape (printed sideways on A4); documents
   and CSV/HTML files.
+- The server's network repairs itself when its network service gave up ([services/server-watch](services/server-watch/)).
 - Further MCP servers connected by voice or chat: their tools become the assistant's tools.
 - The server agent (services/agent-mcp; OpenHands with Claude Code or Codex): long tasks on a Linux server,
   reports by Telegram, announced only on a speaker the owner names, a call back on request; with

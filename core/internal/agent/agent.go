@@ -43,6 +43,12 @@ type Options struct {
 	Channel tools.Channel
 	Record  func(name, arguments string) string
 	Usage   *Usage
+	// For a chat that shows the answer as it is written (the browser, webchat): Ctx ends the run
+	// early (nil = it runs to its end), OnText gets the text as it comes, OnTool each tool before
+	// it runs (text written before it was not the answer yet).
+	Ctx    context.Context
+	OnText func(delta string)
+	OnTool func(name string)
 }
 
 // Usage: tokens of a run, summed over its rounds.
@@ -152,6 +158,9 @@ func (a *Agent) Run(task string, o Options) string {
 	if o.Channel != 0 {
 		ctx.Channel = o.Channel
 	}
+	if o.Ctx != nil {
+		ctx.Stop = o.Ctx.Done()
+	}
 	toolList := a.Registry.Describe(ctx)
 	if len(o.Exclude) > 0 {
 		kept := toolList[:0]
@@ -177,6 +186,10 @@ func (a *Agent) Run(task string, o Options) string {
 		}
 		content = parts
 	}
+	parent := o.Ctx
+	if parent == nil {
+		parent = context.Background()
+	}
 	input := []any{map[string]any{"role": "user", "content": content}}
 	maxRounds := prompts.Int("AGENT_MAX_ROUNDS", 20)
 	for round := 0; ; round++ {
@@ -199,8 +212,17 @@ func (a *Agent) Run(task string, o Options) string {
 			body["previous_response_id"] = previous
 		}
 		var raw json.RawMessage
-		c, cancel := context.WithTimeout(context.Background(), time.Duration(prompts.Int("OPENAI_TIMEOUT_MS", 180000))*time.Millisecond)
-		err := openai.Post(c, "/v1/responses", body, &raw)
+		c, cancel := context.WithTimeout(parent, time.Duration(prompts.Int("OPENAI_TIMEOUT_MS", 180000))*time.Millisecond)
+		var err error
+		if o.OnText != nil {
+			raw, err = openai.StreamResponse(c, body, o.OnText, func() {
+				if o.OnTool != nil {
+					o.OnTool("web_search")
+				}
+			})
+		} else {
+			err = openai.Post(c, "/v1/responses", body, &raw)
+		}
 		cancel()
 		if err != nil {
 			return "Error from the backend: " + err.Error()
@@ -246,6 +268,12 @@ func (a *Agent) Run(task string, o Options) string {
 				if last {
 					unanswered = true // tool_choice none; never run past the limit
 					continue
+				}
+				if parent.Err() != nil { // stopped: nothing more is done
+					return "Error: stopped"
+				}
+				if o.OnTool != nil {
+					o.OnTool(item.Name)
 				}
 				result := a.Registry.Call(item.Name, item.Arguments, ctx)
 				log.Printf("[Agent] %s %.160s -> %.160s", item.Name, item.Arguments, result)

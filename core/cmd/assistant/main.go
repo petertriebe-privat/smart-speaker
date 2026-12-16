@@ -112,6 +112,7 @@ type device struct {
 	dayVolume      int                // night mode: the volume to go back to (under volMu)
 	nightSave      *time.Timer        // the night volume is saved a few seconds after the ring stops
 	nightVolume    atomic.Int32
+	web            webDevice    // the browser's side (webboard.go)
 	pttHeld        bool         // the Fire TV remote's microphone key, in hear (tvboard.go)
 	pttLast        time.Time    // its last sample with sound
 	pttButton      bool         // this press was the action button (no conversation was open)
@@ -163,15 +164,18 @@ func main() {
 	if err := prompts.LoadPersona(filepath.Join(cfg.Settings.StateDir, "persona.json")); err != nil {
 		log.Printf("[Assistant] own persona not loaded, the built-in one is used: %v", err)
 	}
-	if board.Phone {
+	if board.Web {
+		webSecrets(cfg) // webboard.go: what has no place on a server
+	}
+	if board.Phone || board.Web {
 		startHomeTunnel(cfg) // phoneboard.go: the house's services over the home gateway
 	}
 	if loc, err := time.LoadLocation(prompts.Text("CALENDAR_TIMEZONE")); err == nil {
 		time.Local = loc
 	}
 	d := &device{cfg: cfg, registry: &tools.Registry{}, volKick: make(chan struct{}, 1), lastRoom: map[string]roomSeen{}}
-	if board.Android {
-		// Android keeps the clock and forbids an app to set it (seccomp: SIGSYS). Synced it is:
+	if board.App {
+		// Android (or the server) keeps the clock and forbids an app to set it (seccomp: SIGSYS). Synced it is:
 		// without the flag the prompt had no date and time (29.10.2026, the weather of "morgen").
 		netx.TimeSynced = true
 	} else {
@@ -209,7 +213,9 @@ func main() {
 	d.setupServices()
 	acks := acknowledge.New(store.Dir)
 	d.acks = acks
-	go acks.Run(context.Background())
+	if !board.Web { // nobody hears them there (Acknowledge below)
+		go acks.Run(context.Background())
+	}
 	// The assistant does things in parallel: the conversation at the speaker and a phone call are two
 	// independent sessions that can run at the same time and pass each other messages.
 	hooks := func(label string) live.Hooks {
@@ -244,7 +250,7 @@ func main() {
 			h.Triggers = intentTriggers()
 			h.Unfulfilled = d.fulfil
 			h.Acknowledge = func() time.Duration {
-				if board.Android {
+				if board.App {
 					// push to talk: the screen shows he listens; the clip muted the start of the
 					// question ("Ja?" over "Wie wird das Wetter …", 29.10.2026)
 					return 0
@@ -276,6 +282,7 @@ func main() {
 	d.volApplied = d.volume
 	go d.volumeWorker()
 	d.setupShared()
+	d.setupWeb() // webboard.go
 	d.setupRooms()
 	d.setupRoomLink()
 	d.setupIntercom()
@@ -331,12 +338,12 @@ func main() {
 		log.Printf("[Input] mute state: %v", err)
 	}
 	input.Run(events)
-	if board.Phone && audio.OnTV() {
+	if (board.Phone || board.Web) && audio.OnTV() {
 		go d.phoneKeys() // the app's assistant button (phoneboard.go): needs the session
 	}
 	go d.serveControl()
 	go d.showState()
-	d.speaker.Tone(660, 120, 0.15) // ready
+	d.speaker.Tone(660, 120, readyAmp(d.volume))
 	if board.Dot2 {
 		go d.checkDotSpeaker()
 	}
@@ -362,7 +369,7 @@ func (d *device) keepTime() {
 }
 
 func (d *device) startAudio() {
-	if board.Android {
+	if board.App {
 		d.startTVAudio() // tvboard.go
 		return
 	}
@@ -413,6 +420,16 @@ func (d *device) selfTest() {
 	if err := d.speaker.Queue(make([]int16, audio.SpeakerRate/50)); err != nil {
 		fail("speaker: %v", err)
 	}
+}
+
+// readyAmp: the ready tone's amplitude, never louder than at the default volume (the speaker's gain
+// is level²): updates restart the devices at night, and one may start at full volume.
+func readyAmp(volume int) float64 {
+	const amp, loudest = 0.15, 40.0
+	if over := float64(volume) / loudest; over > 1 {
+		return amp / (over * over)
+	}
+	return amp
 }
 
 // checkDotSpeaker: the ready tone must come back on the ADCs' loopback (after the software

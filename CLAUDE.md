@@ -4,13 +4,15 @@
 
 ```
 core/                the assistant's Go program (module echo-assistant): runs on the Echos, the Fire TV
-                     stick and the phone app; boards in internal/board
+                     stick, the phone app and behind the browser's page; boards in internal/board
 devices/atoms3r/     the M5 AtomS3R with the Echo Pyramid (PlatformIO, C++)
 devices/echo/        Amazon Echo models with their own Linux: deploy in tools/, settings.json, per model
                      hardware/gen1 and hardware/dot2
 devices/android/     the Android apps (Gradle, Java): shared/ (HUD, hologram, cards, overlay, full
                      screen), firetv/ (a screen for every speaker, and an assistant of its own running
                      core/), phone/ (the phone app with Android Auto)
+devices/web/         the browser's page (static/, no build step) and its tests; the gateway with the
+                     passkeys is core/cmd/webgate, the HUD is android/shared's
 shared/prompts/      persona.h, prompts.h, assistant_name.h: one source for every device (core embeds
                      prompts.json, made by core/tools/extract_prompts.py)
 services/            servers next to the devices: deployer, home-gateway, mcp-servers, agent-mcp,
@@ -51,7 +53,8 @@ character goes into `persona_local.h` (M5) and `persona.json` in the Echo's stat
 ## Several devices, one assistant
 
 The assistant runs on the Amazon Echos (`devices/echo/`, Go in `core/`), the AtomS3R
-(`devices/atoms3r/`, C++), the Fire TV stick and the phone (`devices/android/`, also `core/`).
+(`devices/atoms3r/`, C++), the Fire TV stick and the phone (`devices/android/`, also `core/`), and in the browser
+(`devices/web/`, `core/` on a server).
 
 - **The repository is the truth.** Every change (code, prompts, scripts, device configuration
   that is not secret) is made here and committed; nothing is changed only on a device. Start from
@@ -67,7 +70,7 @@ The assistant runs on the Amazon Echos (`devices/echo/`, Go in `core/`), the Ato
 - **Tests before a deploy or flash.** `core/`: `go vet` and `go test` (the deploy script runs
   them), then tools directly with `jarvis ctl tool …` and spoken input with `jarvis ctl
   inject`. The M5: `pio run -e atoms3r`, the serial suite `devices/atoms3r/tests/device/run_tests.py`
-  and the tool golden file. The services: their `test_*.py`. A new tool gets a test. Real GPT Live
+  and the tool golden file. The page: `npm test` in `devices/web/tests`. The services: their `test_*.py`. A new tool gets a test. Real GPT Live
   conversations and paid APIs only sparingly, after the free checks.
 - **CI.** `.github/workflows/ci.yml` runs every check that needs no device, for what a change
   touches, on pull requests, pushes to `main` and by hand; `ci-ok` is the required check. Keep it
