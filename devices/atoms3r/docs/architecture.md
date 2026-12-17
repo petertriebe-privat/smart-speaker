@@ -316,7 +316,9 @@ Google services [google.md](google.md); for the planned Android app [mobile.md](
 - Three levels of automation: the device's own scheduler decides *when* (once, daily, weekly,
   monthly, interval; missed runs older than 2 h are skipped) and the model only *what* (a fixed
   reminder, or an instruction run by the agent with all tools); device automations are created in
-  HA itself (ids with a prefix, so the assistant touches only its own); any HA automation can make the assistant
+  HA itself (the assistant's with an id prefix; `home_automations` also shows, changes, switches and
+  deletes those made in HA's UI, after a confirmation: "kann nur anlegen" was the answer in real use
+  before, 17.12.2026; automations in YAML without an id stay out of reach); any HA automation can make the assistant
   speak, act or talk through the events `<slug>_announce` / `<slug>_task` / `<slug>_conversation` (persistent event WebSocket).
   A one-off "in a minute" request once became a daily HA automation — tool descriptions now route
   one-off requests to the scheduler.

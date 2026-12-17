@@ -37,7 +37,7 @@ type Rules struct {
 var free = set(
 	// reading
 	"list_affairs", "read_attachment", "list_files", "list_events", "find_free_time", "find_contact",
-	"upcoming_birthdays", "caller_name", "read_sheet", "list_todos", "list_home_automations", "find_entities",
+	"upcoming_birthdays", "caller_name", "read_sheet", "list_todos", "find_entities",
 	"list_emails", "read_email", "mail_news", "search_private_mail", "read_private_mail", "find_place",
 	"travel_time", "get_weather", "maps_usage", "list_mcp_servers", "related", "recall", "open_topic",
 	"open_conversation", "list_activities", "use_skill", "room_sensor", "list_people", "get_presence",
@@ -88,7 +88,7 @@ var titles = map[string]string{
 	"intercom": "Gegensprechen mit einem Raum", "start_conversation": "Gespräch zu Hause beginnen",
 	"tell_other_conversation": "Nachricht in ein anderes Gespräch",
 	"alexa":                   "Alexa-Gerät steuern", "fire_tv": "Fire TV steuern",
-	"create_home_automation": "Automation im Haus anlegen", "delete_home_automation": "Automation im Haus löschen",
+	"create_home_automation": "Automation im Haus anlegen", "home_automations": "Automation im Haus ändern",
 	"create_task": "Aufgabe für später planen", "run_task": "Geplante Aufgabe jetzt ausführen",
 	"answer_suggestion": "Vorschlag beantworten", "affair_trust": "Selbstständigkeit des Assistenten ändern",
 	"sort_mail": "E-Mails in den Papierkorb", "mail_rule": "Regel für E-Mails anlegen",
@@ -108,6 +108,10 @@ var switched = map[string][2]string{
 	"alarm_control_panel": {"Alarmanlage einschalten", "Alarmanlage AUSSCHALTEN"},
 	"":                    {"Im Haus einschalten, öffnen oder abschließen", "Im Haus ausschalten, schließen oder AUFSCHLIESSEN"},
 }
+
+// automationTitles: home_automations by its action.
+var automationTitles = map[string]string{"update": "Automation im Haus ändern", "enable": "Automation im Haus einschalten",
+	"disable": "Automation im Haus ausschalten", "delete": "Automation im Haus löschen"}
 
 var kinds = map[string]string{"lock": "Schloss", "cover": "Tor, Tür oder Rollo", "valve": "Ventil", "light": "Licht",
 	"alarm_control_panel": "Alarmanlage", "switch": "Schalter", "script": "Skript", "scene": "Szene", "siren": "Sirene",
@@ -147,6 +151,9 @@ func (r *Rules) title(name string, args map[string]any) string {
 			words = switched[""]
 		}
 		return words[map[string]int{"HassTurnOn": 0, "HassTurnOff": 1}[name]]
+	}
+	if t := automationTitles[tools.String(args, "action")]; name == "home_automations" && t != "" {
+		return t
 	}
 	if t := titles[name]; t != "" {
 		return t
@@ -191,6 +198,8 @@ func (r *Rules) Needed(name string, args map[string]any, person string) bool {
 		return s("action") != "speak" && s("action") != "announce"
 	case "sort_mail":
 		return !slices.Contains([]string{"folders", "move", "archive", "restore", "file_older"}, s("action"))
+	case "home_automations": // looking is free; changing, switching and deleting are asked
+		return s("action") != "list" && s("action") != "show"
 	case "mail_rule":
 		return s("action") != "list" && s("action") != "delete" && (s("action") != "add" || strings.EqualFold(s("target"), "trash"))
 	}
@@ -286,7 +295,7 @@ var labels = []struct{ key, label string }{
 	{"to", "An"}, {"cc", "Kopie an"}, {"email_to", "E-Mail an"}, {"number", "Nummer"}, {"name", "Name"},
 	{"room", "Raum"}, {"area", "Bereich"}, {"floor", "Etage"}, {"device", "Gerät"}, {"action", "Aktion"},
 	{"domain", "Art"}, {"device_class", "Klasse"}, {"position", "Stellung"}, {"subject", "Betreff"},
-	{"title", "Titel"}, {"alias", "Titel"}, {"task", "Auftrag"}, {"text", "Text"}, {"message", "Text"},
+	{"title", "Titel"}, {"id", "Kennung"}, {"alias", "Titel"}, {"task", "Auftrag"}, {"text", "Text"}, {"message", "Text"},
 	{"html", "Text"}, {"description", "Beschreibung"}, {"file", "Datei"}, {"content", "Inhalt"},
 	{"schedule", "Wann"}, {"date", "Datum"}, {"time", "Uhrzeit"}, {"deliver", "Ausgabe"}, {"config", "Regel"},
 }
