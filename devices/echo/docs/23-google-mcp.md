@@ -163,15 +163,25 @@ unchanged); only the backend changes.
 
 ## The server agent (services/mcp-servers/google_server.py)
 
-Not replaced yet. The server agent (OpenHands, through agent-mcp) takes MCP servers with a static
-`Authorization` header; Google's servers need an OAuth access token that expires after an hour, so
-the agent cannot be pointed at them directly. Also, `google_server.py` enforces a policy Google's
-servers do not: Drive limited to one folder, no trash or spam in Gmail, no send. The feasible way
-is a small proxy route in `services/mcp-servers` (e.g. `/google-<product>/mcp`) that refreshes the
-agentic token (the JSON of `tools/google_auth.py --agent`, from a client marked for AI agents) and
-forwards only allowed tools (e.g. Gmail search/read/labels, Calendar and People read). Until that
-exists `google_server.py` keeps calling REST, which after 2027-02-01 is against Google's rule for
-agents: it needs doing before then.
+The server agent (OpenHands, through agent-mcp) takes MCP servers with a static `Authorization`
+header; Google's servers need an OAuth access token that expires after an hour, so the agent
+cannot be pointed at them directly. Also, `google_server.py` enforces a policy Google's servers do
+not: Drive limited to one folder, no trash or spam in Gmail, no send. So `google_server.py` keeps
+its tools and policy and calls Google's servers behind them (`google_mcp.py`, 17.12.2026; tests
+with a fake token endpoint and MCP server in `test_google_mcp.py`):
+
+- The agentic token from `GOOGLE_AGENT_CREDENTIALS` (`tools/google_auth.py --mcp`), refreshed 5
+  min early, a 401 fetches a new one once; one session per product, as core's `Workspace`.
+- `calendar_events` over MCP (`list_calendars`, `list_events` per calendar, local times and
+  `CALENDAR_TIMEZONE`, the event types Google Calendar shows). A refused calendar list (the DLP
+  refusal above) falls back to REST's list while allowed, then the main calendar alone; a calendar
+  that is refused is named in the answer, the rest is shown.
+- Gmail, Drive and the contact search stay on REST until `GOOGLE_REST_UNTIL` (2027-02-01) and
+  refuse after it with a pointer to #51: Gmail reading wants the user's approval over MCP, Drive's
+  folder policy needs `appProperties`, which the Drive MCP server cannot set or query, and People's
+  `search_contacts` gives names only.
+- Not yet switched on on the server: it needs the agentic login's JSON there (the server agent's
+  account), then `GOOGLE_AGENT_CREDENTIALS` in its environment. Not tried against Google yet.
 
 ## The M5
 

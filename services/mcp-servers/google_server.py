@@ -5,6 +5,11 @@ GOOGLE_CREDENTIALS: path of a JSON {client_id, client_secret, refresh_token}, e.
 tools/google_auth.py --agent (scopes gmail.modify, drive.file, calendar.readonly,
 contacts.readonly; with gmail.readonly only the label tools fail). Drive access is limited to GOOGLE_DRIVE_FOLDER ("Parent/Child", the first
 part found anywhere); files written get appProperties.source = GOOGLE_DRIVE_SOURCE.
+
+With GOOGLE_AGENT_CREDENTIALS (tools/google_auth.py --mcp, an agentic client) the calendars go
+through Google's hosted MCP server (google_mcp.py, #44). Gmail, Drive and the contacts stay on REST
+until GOOGLE_REST_UNTIL (2027-02-01): over MCP Gmail wants the user's approval for reading (#51),
+Drive has no appProperties and the contact search gives names only. After that day they refuse.
 """
 
 import base64
@@ -22,6 +27,7 @@ from email.parser import BytesParser
 
 from mcp.server.fastmcp import FastMCP
 
+import google_mcp
 from common import attachment_result, attachments, blocking, body_text, header_text, tidy
 
 CREDENTIALS = os.environ.get("GOOGLE_CREDENTIALS", "/run/secrets/google.json")
@@ -49,6 +55,9 @@ def token() -> str:
 
 
 def call(method, url, params=None, body=None, headers=None, raw=False):
+    if not google_mcp.rest_allowed():
+        raise RuntimeError(f"Google allows agents its REST APIs only until {google_mcp.REST_UNTIL}; this tool "
+                           "needs Google's hosted MCP server with the user's approval (issue #51)")
     if params:
         url += "?" + urllib.parse.urlencode(params, doseq=True)
     h = {"Authorization": "Bearer " + token()}
@@ -240,7 +249,56 @@ def drive_get_sync(name):
 
 # --- Calendar and contacts ---------------------------------------------------------------------
 
+TIMEZONE = os.environ.get("CALENDAR_TIMEZONE", "Europe/Berlin")
+EVENT_TYPES = ["DEFAULT", "OUT_OF_OFFICE", "FOCUS_TIME", "FROM_GMAIL", "BIRTHDAY"]  # what Google Calendar shows
+
+
+def mcp_calendars():
+    """(id, name) of the calendars, None for the main one. Google refuses the whole list when one
+    calendar is under a DLP or grounding policy (seen 2026-12-06): then REST's list while allowed,
+    else the main calendar alone."""
+    try:
+        items = google_mcp.product("calendar").call("list_calendars", {}).get("calendars", [])
+        return [(c.get("id"), c.get("summary", "")) for c in items if c.get("id")] or [(None, "")]
+    except google_mcp.UpstreamError:
+        if not google_mcp.rest_allowed():
+            return [(None, "")]
+        return [(c["id"], c.get("summary", "")) for c in
+                call("GET", "https://www.googleapis.com/calendar/v3/users/me/calendarList").get("items", [])]
+
+
+def calendar_mcp(days, past, query):
+    """calendar_events over Google's hosted Calendar MCP server (local times, as core's mapping)."""
+    now = dt.datetime.now().replace(microsecond=0)
+    base = {"startTime": (now - dt.timedelta(days=past)).isoformat(), "endTime": (now + dt.timedelta(days=days)).isoformat(),
+            "timeZone": TIMEZONE, "orderBy": "startTime", "pageSize": 250, "eventType": EVENT_TYPES}
+    if query:
+        base["fullText"] = query
+    rows, seen, skipped = [], set(), []
+    for cid, name in mcp_calendars():
+        args = dict(base, **({"calendarId": cid} if cid else {}))
+        try:
+            answer = google_mcp.product("calendar").call("list_events", args)
+        except google_mcp.UpstreamError as e:
+            if cid is None:
+                raise RuntimeError(str(e)) from None
+            skipped.append(name or cid)  # a broken subscription or a policy must not hide the rest
+            continue
+        for e in answer.get("events", answer.get("items", [])):
+            start = e.get("start", {}).get("dateTime") or e.get("start", {}).get("date", "")
+            key = (e.get("id"), start)
+            if e.get("status") == "cancelled" or key in seen:
+                continue
+            seen.add(key)
+            where = f" | {e['location']}" if e.get("location") else ""
+            rows.append(f"{start[:16]} | {name} | {e.get('summary', '(no title)')}{where}")
+    text = "\n".join(sorted(rows)) or "No events."
+    return text + (f"\n(not readable: {', '.join(skipped)})" if skipped else "")
+
+
 def calendar_sync(days, past, query):
+    if google_mcp.configured():
+        return calendar_mcp(days, past, query)
     now = dt.datetime.now(dt.timezone.utc)
     params = {"timeMin": (now - dt.timedelta(days=past)).isoformat(), "timeMax": (now + dt.timedelta(days=days)).isoformat(),
               "singleEvents": "true", "orderBy": "startTime", "maxResults": 250}

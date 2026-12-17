@@ -303,7 +303,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
 - Further MCP servers connected by voice or chat: their tools become the assistant's tools.
 - The server agent (services/agent-mcp; OpenHands with Claude Code or Codex): long tasks on a Linux server,
   reports by Telegram, announced only on a speaker the owner names, a call back on request; with
-  `/freigabe an` changes wait for the owner's tap in Telegram.
+  `/freigabe an` changes wait for the owner's tap in Telegram. Its Google tools (services/mcp-servers)
+  read the calendars through Google's hosted Workspace MCP servers once the agentic login is there.
 - The assistant improves itself with a safety net *(Echo)*: the server agent builds a fix or feature on a branch
   and opens a pull request, the CI tests it; the owner merges it and makes a release.
 - Releases: every version is a GitHub release of this repository (`v1.2.0`; pre-releases
