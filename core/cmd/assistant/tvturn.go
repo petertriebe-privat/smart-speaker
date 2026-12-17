@@ -11,6 +11,7 @@ import (
 	"echo-assistant/internal/agent"
 	"echo-assistant/internal/audio"
 	"echo-assistant/internal/chatcore"
+	"echo-assistant/internal/config"
 	"echo-assistant/internal/live"
 	"echo-assistant/internal/openai"
 	"echo-assistant/internal/prompts"
@@ -26,10 +27,10 @@ import (
 // goes to the memory as a speaker conversation does.
 
 const (
-	tvTurnModel   = "text"          // the voice model setting for this mode
-	tvTurnMinimum = 400             // ms: shorter is a slip of the key
-	tvTurnAnswer  = 1200            // characters spoken at most
-	tvTurnIdle    = 3 * time.Minute // then the conversation is over (memory, new thread)
+	tvTurnModel   = config.SpeechToText // the voice model setting for this mode
+	tvTurnMinimum = 400                 // ms: shorter is a slip of the key
+	tvTurnAnswer  = 1200                // characters spoken at most
+	tvTurnIdle    = 3 * time.Minute     // then the conversation is over (memory, new thread)
 )
 
 type tvTurns struct {

@@ -60,7 +60,7 @@ fi
 "$adb" connect "$target" >/dev/null
 # Installed as from Amazon's Appstore: Fire OS' home screen lists no app without an installer
 # (installed by plain ADB, Jarvis was found only under Settings > Applications).
-"$adb" -s "$target" install -r -i com.amazon.venezia "$apk"
+"$adb" -s "$target" install -r -d -i com.amazon.venezia "$apk" # -d: a build from the PC has no release version
 # Fire OS has no settings page for "display over other apps"; ADB may grant it.
 "$adb" -s "$target" shell appops set $pkg SYSTEM_ALERT_WINDOW allow
 # No microphone symbol at the top right for Jarvis (SystemUI's exemption list; read when SystemUI

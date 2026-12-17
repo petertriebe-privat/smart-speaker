@@ -71,14 +71,20 @@ func TestDeviceFileOverrides(t *testing.T) {
 	}
 }
 
-// A Fire TV APK regenerates settings.json on startup; older device and HA files
-// can override that new default. Only the effective old ID should be migrated.
+// The Fire TV takes push to talk's model from PTT_MODEL when no file names one; older device and HA
+// files may name a model that is no longer offered: that one falls back to PTT_MODEL, every other
+// choice stays, and the files are not rewritten.
 func TestFireTVRealtimeModelOverrides(t *testing.T) {
 	previous := board.FireTV
 	t.Cleanup(func() { board.FireTV = previous })
 
 	const old = "gpt-realtime-mini"
-	const newModel = "gpt-realtime-2.1-mini"
+	const full = "gpt-realtime-2.1"
+	ptt := PTTModel()
+	if ptt == "" || ptt == old {
+		t.Fatalf("PTT_MODEL = %q", ptt)
+	}
+	none := "-" // no realtime_model in settings.json
 	tests := []struct {
 		name   string
 		base   string
@@ -87,14 +93,17 @@ func TestFireTVRealtimeModelOverrides(t *testing.T) {
 		fireTV bool
 		want   string
 	}{
-		{"new install", newModel, "", nil, true, newModel},
-		{"legacy generated settings", old, "", nil, true, newModel},
-		{"legacy device override", newModel, old, nil, true, newModel},
-		{"legacy HA override", newModel, "gpt-realtime-2.1", ptr(old), true, newModel},
-		{"HA full model wins", newModel, old, ptr("gpt-realtime-2.1"), true, "gpt-realtime-2.1"},
-		{"HA text mode wins", newModel, old, ptr("text"), true, "text"},
-		{"HA GPT Live wins", newModel, old, ptr(""), true, ""},
-		{"device full model preserved", newModel, "gpt-realtime-2.1", nil, true, "gpt-realtime-2.1"},
+		{"new install", none, "", nil, true, ptt},
+		{"settings name it", ptt, "", nil, true, ptt},
+		{"legacy generated settings", old, "", nil, true, ptt},
+		{"any retired model", "gpt-realtime-0.9-mini", "", nil, true, ptt},
+		{"legacy device override", none, old, nil, true, ptt},
+		{"legacy HA override", none, full, ptr(old), true, ptt},
+		{"HA full model wins", none, old, ptr(full), true, full},
+		{"HA text mode wins", none, old, ptr(SpeechToText), true, SpeechToText},
+		{"HA GPT Live wins", none, old, ptr(""), true, ""},
+		{"device full model preserved", none, full, nil, true, full},
+		{"non-Fire TV default", none, "", nil, false, ""},
 		{"non-Fire TV unchanged", old, "", nil, false, old},
 	}
 	for _, tt := range tests {
@@ -104,7 +113,11 @@ func TestFireTVRealtimeModelOverrides(t *testing.T) {
 			secrets := filepath.Join(dir, "secrets.json")
 			settings := filepath.Join(dir, "settings.json")
 			write(t, secrets, `{"OPENAI_API_KEY":"test"}`)
-			write(t, settings, `{"state_dir":`+quote(dir)+`,"realtime_model":`+quote(tt.base)+`}`)
+			if tt.base == none {
+				write(t, settings, `{"state_dir":`+quote(dir)+`}`)
+			} else {
+				write(t, settings, `{"state_dir":`+quote(dir)+`,"realtime_model":`+quote(tt.base)+`}`)
+			}
 			if tt.device != "" {
 				write(t, filepath.Join(dir, DeviceFile), `{"realtime_model":`+quote(tt.device)+`}`)
 			}

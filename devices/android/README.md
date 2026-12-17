@@ -25,8 +25,10 @@ The Fire TV app does two things:
    voice is OpenAI's Realtime API (`gpt-realtime-2.1-mini`, billed by tokens, push to talk without
    turn detection, `core/internal/live/realtime.go`); HA's select "Sprachmodell" switches to
    `gpt-realtime-2.1`, GPT Live or speech to text and back (`tvturn.go`: slower, the voice
-   sounded worse). A saved Fire TV choice of `gpt-realtime-mini` is read as
-   `gpt-realtime-2.1-mini` without rewriting device or Home Assistant settings. Every turn goes to the backend (`delegate`; when it takes longer than 1.5 s
+   sounded worse). The push-to-talk model is set in one place for the stick and the phone,
+   `PTT_MODEL` in `devices/atoms3r/include/config.h` (in `prompts.json`, `config.PTTModel`); a
+   saved choice the select no longer offers (an older `gpt-realtime-mini` in `device.json` or
+   `ha.json`) is read as `PTT_MODEL`, without rewriting the file. Every turn goes to the backend (`delegate`; when it takes longer than 1.5 s
    Jarvis first says a short filler like "Einen Moment, ich schaue nach"), which also decides what the
    screen shows and picks one of the templates of `show_on_screen` (`SCREEN_TEMPLATES` in
    `shared/prompts/prompts.h`: the weather of the next days, appointments, recipes, comparisons,

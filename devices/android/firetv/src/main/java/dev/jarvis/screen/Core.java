@@ -94,9 +94,9 @@ final class Core {
         s.put("music_ring", false);
         s.put("spotify_name", "");     // no Spotify Connect speaker on the stick (yet)
         s.put("memory_limit_mb", 320);
-        // push to talk: the Realtime API, billed by tokens (core/internal/live/realtime.go); Home
-        // Assistant's select "Sprachmodell" on the device overrides it (ha.json)
-        s.put("realtime_model", "gpt-realtime-2.1-mini"); // "text": speech to text and back (core: tvturn.go), slower
+        // No "realtime_model": the core's board firetv takes push to talk's model (PTT_MODEL in
+        // devices/atoms3r/include/config.h); Home Assistant's select "Sprachmodell" on the device
+        // overrides it (ha.json)
         try (FileOutputStream out = new FileOutputStream(new File(files, "settings.json"))) {
             out.write(s.toString(1).getBytes(StandardCharsets.UTF_8));
         }
