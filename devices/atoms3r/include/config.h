@@ -355,6 +355,10 @@ constexpr uint32_t FIRST_WORDS_PAUSE_MS = 600;      // a pause that ends the utt
 constexpr uint32_t FIRST_WORDS_QUIET_MS = 4000;     // nothing (more) said: decided without words
 constexpr uint32_t FIRST_WORDS_CUT_MS = 10000;      // an utterance without a pause goes to the transcription now
 constexpr uint32_t FIRST_WORDS_MIN_VOICE_MS = 80;   // less voice is a click
+// This much voice after the wake word that came back without words is someone talking to the
+// assistant far more often than the TV's murmur: a tone asks once to say it again (the Echo's
+// capture.go, 29.11.2026); 0 turns it off.
+constexpr uint32_t WAKE_ASK_AGAIN_VOICE_MS = 3000;
 constexpr uint32_t FIRST_WORDS_MAX_MS = 15000;      // kept in PSRAM (24 kHz: 720 KB)
 // Below this probability that the words were meant for the assistant (QUICK_ADDRESSED_QUESTION) a start by
 // the wake word ends silently; low on purpose: a real request lost costs more than a false start.

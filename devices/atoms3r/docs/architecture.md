@@ -34,6 +34,14 @@ Google services [google.md](google.md); for the planned Android app [mobile.md](
   date are spoken by the TTS; no words, words not for the assistant or `FIRST_WORDS_QUIET_MS` of quiet
   end silently (HA: `wake_word_silent`). Anything else commits: GPT Live gets the recording from
   0.3 s before the first voice to 1 s after the last, then the microphone.
+  - `WAKE_ASK_AGAIN_VOICE_MS` (3 s) of voice that came back without words: one tone (660 Hz) asks
+    to say it again and the device listens once more, the warm session kept (port of the Echo's fix
+    of 29.11.2026, #45; 0 turns it off). Not tried with a real voice yet.
+  - A promise to look something up ("Einen Moment, ich schaue nach") with no tool run in the turn
+    gets `LIVE_PROMISE_NUDGE`, also after a delegation that came back with the promise only, and
+    the silence limit is `ANSWER_TIMEOUT_MS` instead of `IDLE_TIMEOUT_MS` (`promisePending`, the
+    turn's tool runs counted by `tools::voiceRuns`). The M5 writes no wake records, so the Echo's
+    `heard_user` label fix does not apply.
   - From the first voice GPT Live connects ahead (`warm`): no audio, no greeting, no timers; a
     quick command or a silent end closes it without a tone (`dropWarm`). At the wake word the worker
     opens a TLS connection to OpenAI (`first_words::prepare`) for transcription and the Decisions

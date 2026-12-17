@@ -98,6 +98,8 @@ size_t firstVoice = NO_UTTERANCE;  // where the first voice began
 size_t voiceEnd = 0;               // where the last voice ended
 size_t utterance = NO_UTTERANCE;   // the current utterance's start (with 300 ms before it)
 size_t utteranceVoiced = 0, quietRun = 0;  // samples
+size_t voicedTotal = 0;  // voice since the wake word (samples), for asking once again
+bool askedAgain = false;
 bool judging = false;
 // After commit: the recording goes out first (paced), then the microphone.
 const int16_t* preload = nullptr;
@@ -141,6 +143,7 @@ int usage = 0;
 String assistantSaid;
 uint32_t assistantSaidAt = 0;
 bool delegatedTurn = false, nudgedTurn = false;
+uint32_t toolsAtTurn = 0;  // tools::voiceRuns() when the user last spoke: a tool ran in this turn
 // What the backend model did in this session (delegations, end checks): logged when it ends and
 // added to the month's totals in USAGE_FILE. The end check counts from the registry's worker.
 struct Backend {
@@ -780,6 +783,7 @@ void onEvent(const char* payload, size_t length)
         greetAt = 0;
         assistantSaid = "";
         delegatedTurn = nudgedTurn = false;
+        toolsAtTurn = tools::voiceRuns();
         if (insisting) Serial.printf("\n[Speaker] the user answered after %d attempts\n", attempts + 1);
         insisting = false;
         heardUser = true;
@@ -947,15 +951,36 @@ bool claimed(String said)
     return false;
 }
 
-// nudgeIfClaimed: GPT Live announced an action and then did not delegate it. Once he is quiet for
-// 3 s without a delegation since the user spoke, a system note tells him to do it (once per turn).
+// promisePending: what the assistant said ends with a promise to come back ("Einen Moment, ich
+// schaue nach") and no tool ran in this turn: the user waits for it (as core's promisePending;
+// the Echo's session ended 10 s after "Ich schaue mir das an", 28.11.2026).
+bool promisePending()
+{
+    if (tools::voiceRuns() != toolsAtTurn) return false;
+    constexpr unsigned TAIL = 160;  // a promise further back was kept by the answer after it
+    String said = assistantSaid.length() > TAIL ? assistantSaid.substring(assistantSaid.length() - TAIL) : assistantSaid;
+    said.toLowerCase();
+    static const char* const PHRASES[] = {"einen moment", "ein moment",  "einen augenblick", "eine sekunde",
+                                          "gleich hab ich", "ich schau",  "ich seh",          "ich prüfe",
+                                          "ich blick",     "ich hole",   "ich suche",        "moment bitte",
+                                          "moment, bitte", "momentchen"};
+    for (const char* phrase : PHRASES)
+        if (said.indexOf(phrase) >= 0) return true;
+    return false;
+}
+
+// nudgeIfClaimed: GPT Live announced an action and then did not delegate it, or promised to look
+// something up and no tool ran, also after a delegation that came back with the promise only.
+// Once it is quiet for 3 s, a system note tells it to do it (once per turn).
 void nudgeIfClaimed(uint32_t now)
 {
-    if (nudgedTurn || delegatedTurn || working || !assistantSaidAt || now - assistantSaidAt < 3000 || speaking()) return;
-    if (!claimed(assistantSaid)) return;
+    if (nudgedTurn || working || !assistantSaidAt || now - assistantSaidAt < 3000 || speaking()) return;
+    const bool promise = promisePending();
+    if (delegatedTurn ? !promise : !claimed(assistantSaid) && !promise) return;
     nudgedTurn = true;
-    Serial.printf("\n[Nudge] announced without delegating: %s\n", assistantSaid.substring(0, 120).c_str());
-    sendCommentary(LIVE_DELEGATE_NUDGE);
+    Serial.printf("\n[Nudge] announced, nothing done (delegated %d): %s\n", delegatedTurn,
+                  assistantSaid.substring(0, 120).c_str());
+    sendCommentary(delegatedTurn ? LIVE_PROMISE_NUDGE : LIVE_DELEGATE_NUDGE);
     lastActivity = now;
 }
 
@@ -1006,7 +1031,10 @@ void hangUpWhenQuiet(uint32_t now)
         return;
     }
     // On the phone a pause is normal (the caller thinks, looks something up): wait longer.
-    const uint32_t limit = phone ? PHONE_IDLE_TIMEOUT_MS : userSpokeLast ? ANSWER_TIMEOUT_MS : IDLE_TIMEOUT_MS;
+    // A pending promise ("ich schaue nach") with nothing run: the user waits for it, not it for the user.
+    const uint32_t limit = phone ? PHONE_IDLE_TIMEOUT_MS
+                           : userSpokeLast || promisePending() ? ANSWER_TIMEOUT_MS
+                                                               : IDLE_TIMEOUT_MS;
     if (!busy && now - lastActivity > limit) {
         if (!userSpokeLast && offerAgenda(now)) return;
         transcript::flush();
@@ -1134,6 +1162,7 @@ void hearBlock()
         }
         if (utterance == NO_UTTERANCE) utterance = at > LEAD ? at - LEAD : 0;
         utteranceVoiced += BLOCK;
+        voicedTotal += BLOCK;
         voiceEnd = wordsLen;
         quietRun = 0;
     } else {
@@ -1171,8 +1200,21 @@ void listenStep()
         actOn(r);
         if (!listening) return;
     }
-    if (!judging && utterance == NO_UTTERANCE && (wordsLen - voiceEnd >= QUIET || full))
+    if (!judging && utterance == NO_UTTERANCE && (wordsLen - voiceEnd >= QUIET || full)) {
+        // Long voice that came back without words: someone talks to the assistant, the
+        // transcription missed it. Asked once with a tone, then listened again (the warm session stays).
+        constexpr size_t ASK_AGAIN = size_t(audio::API_RATE) * WAKE_ASK_AGAIN_VOICE_MS / 1000;
+        if (WAKE_ASK_AGAIN_VOICE_MS > 0 && !askedAgain && voicedTotal >= ASK_AGAIN) {
+            Serial.printf("\n[Quick] nothing understood (%u ms voice): asking again\n",
+                          unsigned(voicedTotal * 1000 / audio::API_RATE));
+            askedAgain = true;
+            wordsLen = voiceEnd = utteranceVoiced = quietRun = voicedTotal = 0;
+            firstVoice = utterance = NO_UTTERANCE;
+            tone(660, 120);
+            return;
+        }
         stopListening(firstVoice == NO_UTTERANCE ? "no voice after the wake word" : "no words after the wake word", false);
+    }
 }
 
 // The serial test's words (testFirstWords), handed over from the worker.
@@ -1240,7 +1282,8 @@ void beginListening()
     heardUser = wordsHeard = false;
     listening = true;
     warm = false;
-    wordsLen = voiceEnd = utteranceVoiced = quietRun = 0;
+    wordsLen = voiceEnd = utteranceVoiced = quietRun = voicedTotal = 0;
+    askedAgain = false;
     firstVoice = utterance = NO_UTTERANCE;
     judging = false;
     preload = nullptr;
@@ -1378,6 +1421,7 @@ void startSession(bool wakeWord, bool call, const String& number, const String& 
     assistantSaid = "";
     assistantSaidAt = 0;
     delegatedTurn = nudgedTurn = false;
+    toolsAtTurn = tools::voiceRuns();
     status::clearError();
     ws.beginSslWithCA(LIVE_HOST, 443, LIVE_PATH, CA_CERTS, "");
     ws.setExtraHeaders(authHeader.c_str());

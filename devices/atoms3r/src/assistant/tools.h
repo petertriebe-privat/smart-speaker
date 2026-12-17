@@ -73,6 +73,8 @@ bool isSlow(const char* name);
 // tool takes.
 String run(const char* name, const char* argumentsJson, Channel channel, const String& person = "",
            const String& origin = "");
+// How many tools ran for voice conversations so far (a turn compares it: did a tool run?).
+uint32_t voiceRuns();
 
 // Slow tools of a conversation run in the registry's worker task (one after another) while the
 // WebSocket keeps going; the main loop hands their result back. From the console the worker

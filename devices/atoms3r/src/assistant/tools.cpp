@@ -219,8 +219,13 @@ String fromLine(const Context& context, const String& recipient)
     return "Von " + who + " (" + (context.origin.length() ? context.origin + ", " : String()) + when + "):";
 }
 
+std::atomic<uint32_t> voiceCalls{0};
+
+uint32_t voiceRuns() { return voiceCalls.load(); }
+
 String run(const char* name, const char* argumentsJson, Channel channel, const String& person, const String& origin)
 {
+    if (channel == Voice) voiceCalls++;
     JsonDocument arguments(PsramJson::instance());
     deserializeJson(arguments, argumentsJson);
     const Context context{channel, person, origin};

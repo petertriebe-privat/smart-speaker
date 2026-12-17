@@ -55,10 +55,10 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   words itself and decides before GPT Live gets any audio: no words (an empty transcription
   too), or words not meant for
   the assistant (the TV, people in the room; asked of the Decisions API), end silently; a long stretch
-  of voice without words (3 s or more) or voice under music gets one "Wie bitte, Sir?"; a quick command
+  of voice without words (3 s or more) or voice under music gets one "Wie bitte, Sir?" (the M5: a tone); a quick command
   runs without GPT Live; only the rest goes to GPT Live, with the recording. GPT Live connects
   ahead meanwhile, without audio. A promise to look something up that nothing followed is
-  reminded, and the conversation waits for it instead of ending after 10 s *(Echo)*.
+  reminded, and the conversation waits for it instead of ending after 10 s.
 - Full-duplex speech with GPT Live, interruptible *(Echo: the DSP's echo cancellation; the M5 mutes
   its microphone while it speaks)*; a backend model with the tools behind it.
 - Persona with adjustable cheekiness per person, child-friendly for children; name (`ASSISTANT_NAME`), voice and
