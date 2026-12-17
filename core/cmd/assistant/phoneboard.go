@@ -136,7 +136,7 @@ func (d *device) phoneCard(card map[string]any) bool {
 // the Realtime API without turn detection, the turn committed on release, billed by tokens. A tap
 // starts GPT Live, which hears by itself when the user is done (01.11.2026: GPT Live with the
 // button held answered slowly, the turn ended only by its own silence detection).
-const phoneHoldModel = "gpt-realtime-mini"
+const phoneHoldModel = config.RealtimeMiniModel
 
 func (d *device) phoneKeys() {
 	for {

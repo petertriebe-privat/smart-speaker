@@ -59,7 +59,7 @@ type Settings struct {
 	// Normal: ~18 MB.
 	MemoryLimitMB int `json:"memory_limit_mb"`
 	// RealtimeModel: the Realtime API with this model instead of GPT Live (push to talk on the Fire
-	// TV: gpt-realtime-2.1, gpt-realtime-mini); "" = GPT Live. HA's select can change it.
+	// TV: gpt-realtime-2.1, gpt-realtime-2.1-mini); "" = GPT Live. HA's select can change it.
 	RealtimeModel string `json:"realtime_model"`
 	// FireTVAlexa: on the Fire TV keep Alexa's voice app (the remote's key opens Alexa); false =
 	// The assistant switches it off at every start, Fire OS switches it on again after a restart
@@ -169,6 +169,9 @@ func SaveHA(stateDir string, v HAValues) error {
 // (devices/echo/local/devices/<host>.json). They override settings.json.
 const DeviceFile = "device.json"
 
+// RealtimeMiniModel is the shared Realtime model for Android push to talk.
+const RealtimeMiniModel = "gpt-realtime-2.1-mini"
+
 // DefaultLedLevel: the ring's brightness when nothing set another (0..255).
 const DefaultLedLevel = 120
 
@@ -205,6 +208,11 @@ func Load(secretsPath, settingsPath string) (*Config, error) {
 				return nil, fmt.Errorf("settings %s: %w", name, err)
 			}
 		}
+	}
+	// Migrate the effective Fire TV choice, including overrides from older installs.
+	// Leave the files and any explicitly selected alternative alone.
+	if board.FireTV && c.Settings.RealtimeModel == "gpt-realtime-mini" {
+		c.Settings.RealtimeModel = RealtimeMiniModel
 	}
 	if board.Web {
 		// Whatever the files say: the assistant in the browser never leads the household, and

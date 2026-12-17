@@ -60,7 +60,7 @@ func (d *device) delegate(req live.Request, task string, thread *string) string 
 // The protocol of the conversation, chosen in Home Assistant on the Fire TV (for comparing; the
 // next conversation takes it): GPT Live, billed by the open minute, or a Realtime model, billed
 // by tokens (live/realtime.go).
-var realtimeChoices = []string{"Sprache zu Text", "gpt-realtime-mini", "gpt-realtime-2.1", "GPT Live"}
+var realtimeChoices = []string{"Sprache zu Text", config.RealtimeMiniModel, "gpt-realtime-2.1", "GPT Live"}
 
 // liveRealtime: the live session's Realtime model for a setting (turns need no live session).
 func liveRealtime(model string) string {
