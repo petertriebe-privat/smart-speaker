@@ -199,12 +199,18 @@ def contract(suite, device, update):
     suite.check("definition speak unchanged", speak == SPEAK, str(speak)[:160])
 
 
+def automations(device, action, id="", config="", alias="", description=""):
+    """One call of home_automations, every argument given as the model gives them."""
+    return device.tool("home_automations", {"action": action, "id": id, "config": config, "alias": alias,
+                                            "description": description})
+
+
 def cleanup(device):
     """Leftovers of an aborted run (answers that came too late): tasks, automations, facts."""
     for task in re.findall(r"#(\d+) Regressionstest", device.tool("list_tasks") or ""):
         device.tool("delete_task", {"id": int(task)})
-    for automation in re.findall(r"Regressionstest 4711 \[(jarvis_\d+)\]", device.tool("list_home_automations") or ""):
-        device.tool("delete_home_automation", {"id": automation})
+    for automation in re.findall(r"Regressionstest 4711 \[(jarvis_\d+)\]", automations(device, "list") or ""):
+        automations(device, "delete", automation)
     device.tool("delete_skill", {"name": "Regressionstest 4711"})
     device.tool("remove_person", {"person": PERSON})
     found = device.tool("list_events", {"from": TEST_DAY, "to": TEST_DAY, "query": "Regressionstest 4711"}, 45) or ""
@@ -404,12 +410,19 @@ def home_assistant(suite, device):
                                                   "config": json.dumps(config)})
     suite.contains("create_home_automation creates", made, "Created", "jarvis_")
     match = re.search(r"(jarvis_\d+)", made or "")
-    suite.contains("list_home_automations shows it", device.tool("list_home_automations"), "Regressionstest 4711")
+    suite.contains("home_automations list shows it", automations(device, "list"), "Regressionstest 4711", "by the assistant")
     if match:
-        suite.contains("delete_home_automation deletes",
-                       device.tool("delete_home_automation", {"id": match.group(1)}), "deleted")
-    suite.contains("someone else's automation is not deleted",
-                   device.tool("delete_home_automation", {"id": "automation_des_nutzers"}), "Error")
+        own = match.group(1)
+        suite.contains("home_automations show gives the config", automations(device, "show", own), "jarvis_regressionstest_nie")
+        changed = automations(device, "update", own, description="Test geändert")
+        suite.contains("home_automations update renames", changed, "Changed", "Regressionstest 4711")
+        suite.contains("the config stays when only the description changes", automations(device, "show", own),
+                       "jarvis_regressionstest_nie", "Test geändert")
+        suite.contains("home_automations disable", automations(device, "disable", own), "off")
+        suite.contains("home_automations delete deletes", automations(device, "delete", own), "deleted")
+    suite.contains("an automation that does not exist is not deleted",
+                   automations(device, "delete", "automation_des_nutzers"), "Error")
+    suite.contains("a path as id is refused", automations(device, "delete", "../states"), "Error")
     # alexa without side effects: only calls that stop before anything reaches an Echo.
     suite.contains("alexa without a device names the Echos",
                    device.tool("alexa", {"device": "", "action": "command", "text": "Pause"}, 45), "Error", "Echo")

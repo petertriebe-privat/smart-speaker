@@ -452,8 +452,7 @@ func (d *device) setupServices() {
 	// could never open the window (22.10.2026).
 	r.SetRare("add_person", "update_person", "remove_person", "send_welcome", "sort_mail",
 		"connect_mcp_server", "disconnect_mcp_server", "list_mcp_servers", "google_login", "dream",
-		"speaker_access", "crawl_website", "map_website", "list_home_automations",
-		"delete_home_automation", "pause_task", "run_task", "affair_trust",
+		"speaker_access", "crawl_website", "map_website", "pause_task", "run_task", "affair_trust",
 		"media_player__HassMediaSearchAndPlay") // Home Assistant's: overlaps play_music
 	// The Echo itself as a Spotify Connect speaker: the default "here" for play_music.
 	if name := d.cfg.Settings.SpotifyName; name != "" {

@@ -58,6 +58,11 @@ func TestNeeded(t *testing.T) {
 		{"mail_rule", args{"action": "add", "target": "trash"}, true},
 		{"mail_rule", args{"action": "add", "target": "Werbung"}, false},
 		{"phone_call", args{"number": "1"}, true},
+		{"home_automations", args{"action": "list"}, false},
+		{"home_automations", args{"action": "show", "id": "1"}, false},
+		{"home_automations", args{"action": "update", "id": "1"}, true},
+		{"home_automations", args{"action": "disable", "id": "1"}, true},
+		{"home_automations", args{"action": "delete", "id": "jarvis_1"}, true},
 
 		{"HassTurnOn", args{"name": "Küche"}, false},
 		{"HassTurnOn", args{"name": "küche", "domain": []any{"light"}}, false},

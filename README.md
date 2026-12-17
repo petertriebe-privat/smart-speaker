@@ -117,8 +117,9 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   `affair_trust`) and offers to delete the appointment.
 
 ### Smart home
-- Home Assistant over MCP: lights, devices, scenes, climate, covers, shopping list; creates and
-  deletes HA automations ("jeden Abend um zehn …").
+- Home Assistant over MCP: lights, devices, scenes, climate, covers, shopping list; creates HA
+  automations ("jeden Abend um zehn …") and lists, shows, changes, switches off and on and deletes
+  them, also those made in HA's own UI (`home_automations`, after a confirmation).
 - HA can make the assistant speak, act or start a conversation (`<slug>_announce`, `<slug>_task`,
   `<slug>_conversation`, the slug being the lower-case name, "jarvis" by default), or give it a
   hint for its initiative (`<slug>_suggestion` *(Echo)*); presence ("Wer ist zu Hause?", "Wo ist Alex?").

@@ -16,8 +16,11 @@ namespace {
 String idPrefix() { return name::slug() + "_"; }
 constexpr size_t ENTITY_HITS = 40;
 
-// All automations the assistant created: entity id, alias, config id, state, last run.
-std::vector<JsonDocument> ownAutomations(String& error)
+constexpr size_t MAX_SHOWN = 8000;
+
+// Every automation in Home Assistant, the assistant's and the user's: entity id, alias, config id,
+// state, last run.
+std::vector<JsonDocument> allAutomations(String& error)
 {
     std::vector<JsonDocument> found;
     JsonDocument states;
@@ -27,12 +30,36 @@ std::vector<JsonDocument> ownAutomations(String& error)
         return found;
     }
     for (JsonObjectConst entity : states.as<JsonArrayConst>()) {
-        const String id = entity["attributes"]["id"] | "";
-        if (!String(entity["entity_id"] | "").startsWith("automation.") || !id.startsWith(idPrefix())) continue;
+        if (!String(entity["entity_id"] | "").startsWith("automation.")) continue;
         found.emplace_back();
         found.back().set(entity);
     }
     return found;
+}
+
+// A config id as HA makes them (digits, letters, _ - .): it goes into the URL.
+bool validId(const String& id)
+{
+    if (id.isEmpty() || id.length() > 128) return false;
+    for (char c : id)
+        if (!isalnum((unsigned char)c) && c != '_' && c != '-' && c != '.') return false;
+    return true;
+}
+
+// An automation's stored config; "" or the error text.
+String config(const String& id, JsonDocument& config)
+{
+    const int status = ha::rest("GET", "/api/config/automation/config/" + id, "", config);
+    if (status == 404) return "Error: no automation with the id " + id + " in Home Assistant's automations.yaml (list gives the ids)";
+    if (status != 200) return ha::failure(status, config);
+    if (!config.is<JsonObject>()) return "Error: Home Assistant sent no config for " + id;
+    return "";
+}
+
+// Whether a config holds a list under the new key or the one before HA 2024.10 (trigger, action).
+bool listOf(JsonObjectConst config, const char* key)
+{
+    return config[String(key) + "s"].is<JsonArrayConst>() || config[key].is<JsonArrayConst>();
 }
 
 String create(JsonObjectConst arguments)
@@ -58,29 +85,118 @@ String create(JsonObjectConst arguments)
     return "Created: \"" ASSISTANT_NAME ": " + alias + "\" (" + id + "). Home Assistant runs it by itself from now on.";
 }
 
+// Every automation, the assistant's marked; one without an id (YAML by hand) says it cannot be changed.
 String list()
 {
     String error;
-    const std::vector<JsonDocument> found = ownAutomations(error);
+    const std::vector<JsonDocument> found = allAutomations(error);
     if (error.length()) return error;
-    if (found.empty()) return "No automations by the assistant in Home Assistant.";
+    if (found.empty()) return "No automations in Home Assistant.";
     String text;
     for (const JsonDocument& entity : found) {
+        const String id = entity["attributes"]["id"] | "";
         text += "- " + String(entity["attributes"]["friendly_name"] | "") + " [" +
-                (entity["attributes"]["id"] | "") + "], " + (strcmp(entity["state"] | "", "on") ? "aus" : "aktiv");
+                (id.length() ? id : String("no id: only in Home Assistant's YAML, not changeable here")) + "], " +
+                (strcmp(entity["state"] | "", "on") ? "aus" : "aktiv");
+        if (id.startsWith(idPrefix())) text += ", by the assistant";
         const String last = entity["attributes"]["last_triggered"] | "";
         text += last.length() ? ", last " + last.substring(0, 16) + "\n" : ", never triggered\n";
     }
     return text;
 }
 
+String show(const String& id)
+{
+    JsonDocument stored;
+    const String error = config(id, stored);
+    if (error.length()) return error;
+    String text;
+    serializeJson(stored, text);
+    if (text.length() > MAX_SHOWN) text = text.substring(0, MAX_SHOWN) + "… (cut; too long to change here)";
+    return text;
+}
+
+// Replaces an automation's config, keeping its id; alias and description stay unless given.
+String update(JsonObjectConst arguments)
+{
+    const String id = arguments["id"] | "";
+    const String raw = arguments["config"] | "";
+    String alias = arguments["alias"] | "";
+    String description = arguments["description"] | "";
+    if (raw.isEmpty() && alias.isEmpty() && description.isEmpty()) return "Error: give the new config, alias or description";
+    JsonDocument stored;
+    const String error = config(id, stored);
+    if (error.length()) return error;
+    JsonDocument changed;
+    if (raw.length()) {
+        if (deserializeJson(changed, raw) || !changed.is<JsonObject>()) return "Error: config is not a JSON object";
+        if (!listOf(changed.as<JsonObjectConst>(), "trigger") || !listOf(changed.as<JsonObjectConst>(), "action"))
+            return "Error: config needs triggers and actions (lists); show gives the current one";
+        for (const char* key : {"alias", "description", "mode"})
+            if (changed[key].isNull() && !stored[key].isNull()) changed[key] = stored[key];
+    } else {
+        changed.set(stored);
+    }
+    const bool own = id.startsWith(idPrefix());
+    if (alias.length()) {
+        if (own && !alias.startsWith(ASSISTANT_NAME ": ")) alias = ASSISTANT_NAME ": " + alias;
+        changed["alias"] = alias;
+    }
+    if (description.length()) changed["description"] = own ? description + " (created by the assistant)" : description;
+    changed["id"] = id;
+    String payload;
+    serializeJson(changed, payload);
+    JsonDocument response;
+    const int status = ha::rest("POST", "/api/config/automation/config/" + id, payload, response);
+    Serial.printf("[Automations] update %s: HTTP %d %s\n", id.c_str(), status, payload.c_str());
+    if (status != 200) return ha::failure(status, response) + ". Check the config and try again.";
+    return "Changed: \"" + String(changed["alias"] | "") + "\" (" + id + "). Home Assistant runs the new version from now on.";
+}
+
+// Turns an automation on or off (it stays, only does nothing while off).
+String switchOn(const String& id, bool on)
+{
+    String error;
+    const std::vector<JsonDocument> found = allAutomations(error);
+    if (error.length()) return error;
+    for (const JsonDocument& entity : found) {
+        if (id != (entity["attributes"]["id"] | "")) continue;
+        JsonDocument body, response;
+        body["entity_id"] = entity["entity_id"];
+        String payload;
+        serializeJson(body, payload);
+        const int status = ha::rest("POST", String("/api/services/automation/") + (on ? "turn_on" : "turn_off"), payload,
+                                    response);
+        if (status != 200) return ha::failure(status, response);
+        return "Automation \"" + String(entity["attributes"]["friendly_name"] | "") + "\" is " +
+               (on ? "on again." : "off (kept; enable turns it on again).");
+    }
+    return "Error: no automation with the id " + id + " (list gives the ids)";
+}
+
 String remove(const String& id)
 {
-    if (!id.startsWith(idPrefix())) return "Error: " ASSISTANT_NAME " deletes only its own automations (" + idPrefix() + "...)";
+    JsonDocument stored;
+    const String error = config(id, stored);
+    if (error.length()) return error;
     JsonDocument response;
     const int status = ha::rest("DELETE", "/api/config/automation/config/" + id, "", response);
     if (status != 200) return ha::failure(status, response);
     return "Automation " + id + " deleted.";
+}
+
+// The tool home_automations.
+String manage(JsonObjectConst arguments)
+{
+    const String action = arguments["action"] | "";
+    const String id = arguments["id"] | "";
+    if (action == "list") return list();
+    if (!validId(id)) return "Error: give the automation's id as list shows it";
+    if (action == "show") return show(id);
+    if (action == "update") return update(arguments);
+    if (action == "enable" || action == "disable") return switchOn(id, action == "enable");
+    if (action == "delete") return remove(id);
+    return "Error: action is list, show, update, enable, disable or delete";
 }
 
 // entity_ids for automations: GetLiveContext gives names, HA's config needs ids.
@@ -143,14 +259,21 @@ void addTools()
             "required": ["alias", "description", "config"]})json",
         [](JsonObjectConst arguments, const tools::Context&) { return create(arguments); }, 0, tools::Everywhere});
     tools::add(Tool{
-        "list_home_automations", "Lists the automations the assistant created in Home Assistant (name, id, active, last run).",
-        R"json({"type": "object", "additionalProperties": false, "properties": {}, "required": []})json",
-        [](JsonObjectConst, const tools::Context&) { return list(); }, 0, tools::Everywhere});
-    tools::add(Tool{
-        "delete_home_automation", tools::keep("Deletes an automation the assistant created (id " + idPrefix() + "...)."),
-        R"json({"type": "object", "additionalProperties": false, "properties": {"id": {"type": "string"}}, "required": ["id"]})json",
-        [](JsonObjectConst arguments, const tools::Context&) { return remove(arguments["id"] | ""); }, 0,
-        tools::Everywhere});
+        "home_automations",
+        "The automations that exist in Home Assistant, the assistant's and those the user made in "
+        "Home Assistant: list (name, id, on or off, last run), show (one's config as JSON), update (replace "
+        "its config: show first, change what was asked, send the whole config back), enable, disable "
+        "(keeps it, does nothing while off), delete. Change, switch off or delete only what the user "
+        "asked for, after they confirmed it; one the user made only when they named it.",
+        R"json({"type": "object", "additionalProperties": false,
+            "properties": {
+              "action": {"type": "string", "enum": ["list", "show", "update", "enable", "disable", "delete"]},
+              "id": {"type": "string", "description": "the id from list; '' for list"},
+              "config": {"type": "string", "description": "update: the whole new automation as a JSON object (string), as create_home_automation; '' keeps it"},
+              "alias": {"type": "string", "description": "update: a new short German name; '' keeps it"},
+              "description": {"type": "string", "description": "update: what it does now, in German; '' keeps it"}},
+            "required": ["action", "id", "config", "alias", "description"]})json",
+        [](JsonObjectConst arguments, const tools::Context&) { return manage(arguments); }, 0, tools::Everywhere});
     tools::add(Tool{
         "find_entities",
         "Finds Home Assistant entity_ids (light.*, switch.*, sensor.*, binary_sensor.*, ...) by name, for "
