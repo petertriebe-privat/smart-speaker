@@ -793,29 +793,46 @@
   },
   {
    "type": "function",
-   "name": "list_home_automations",
-   "description": "Lists the automations the assistant created in Home Assistant (name, id, active, last run).",
-   "parameters": {
-    "type": "object",
-    "additionalProperties": false,
-    "properties": {},
-    "required": []
-   }
-  },
-  {
-   "type": "function",
-   "name": "delete_home_automation",
-   "description": "Deletes an automation the assistant created (id jarvis_...).",
+   "name": "home_automations",
+   "description": "The automations that exist in Home Assistant, the assistant's and those the user made in Home Assistant: list (name, id, on or off, last run), show (one's config as JSON), update (replace its config: show first, change what was asked, send the whole config back), enable, disable (keeps it, does nothing while off), delete. Change, switch off or delete only what the user asked for, after they confirmed it; one the user made only when they named it.",
    "parameters": {
     "type": "object",
     "additionalProperties": false,
     "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "show",
+       "update",
+       "enable",
+       "disable",
+       "delete"
+      ]
+     },
      "id": {
-      "type": "string"
+      "type": "string",
+      "description": "the id from list; '' for list"
+     },
+     "config": {
+      "type": "string",
+      "description": "update: the whole new automation as a JSON object (string), as create_home_automation; '' keeps it"
+     },
+     "alias": {
+      "type": "string",
+      "description": "update: a new short German name; '' keeps it"
+     },
+     "description": {
+      "type": "string",
+      "description": "update: what it does now, in German; '' keeps it"
      }
     },
     "required": [
-     "id"
+     "action",
+     "id",
+     "config",
+     "alias",
+     "description"
     ]
    }
   },
