@@ -448,6 +448,8 @@ Before, it was ~2,400 tokens that largely repeated the descriptions.
 
 The failures of the third measurement: an API timeout (`music-share`), follow-up questions instead of direct action because of an already planned wake-up call in memory (defensible) and `mail_rule`: without the tool, "advertising always into the advertising folder" became a `remember`. `mail_rule` is therefore directly in the conversation again (afterwards 3/3). `think_harder` with `quick` reaches the moved-out tools: "Which MCP servers are connected?" via `list_mcp_servers` in 5 s.
 
+Found (2026-12-18): a wake-up call set for the next morning was deleted a few minutes later in the same conversation, when the user said they needed none during their holiday, although they had just said the next day was their last working day. The model deleted both wake-ups without asking and answered „ausgesetzt“ in a long sentence, so nobody noticed. Since then `TOOL_HINTS` (# Ask first) says: a wake-up call or reminder set earlier in the conversation is deleted only after naming it with day and time and a yes; a period is checked against the dates; a deleted task is „gelöscht“, never „ausgesetzt“.
+
 Found: `set_volume` set the volume to 0 on "quieter" (the model sent `level: 0` and `step: -10`).
 
 ## Wake word
