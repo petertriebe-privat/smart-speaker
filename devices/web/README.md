@@ -33,10 +33,11 @@ browser ──https──> reverse proxy ──> webgate ──TCP on localhost�
   time has the conversation; a second one takes it over. Closing the page ends it. There is no wake word.
 - The assistant in the browser is never the household's primary and never takes the landline.
 
-**Voice profiles.** "Stimme" above the hologram chooses the speech model and voice (GPT Live, Gemini
-Live 1, Gemini Live Duplex 1; [16-assistant.md](../echo/docs/16-assistant.md#voice-profiles)) for a tapped
-conversation, from the next one on; the assistant keeps the choice. Holding the button stays push to talk with
-its own model. The browser's echo cancellation lets Duplex hear the user while it speaks.
+**Voice profiles.** Above the hologram one chooses the speech model (GPT Live, Gemini Duplex, Gemini Live) and its
+voice for a tapped conversation, from the next one on ([16-assistant.md](../echo/docs/16-assistant.md#voice-profiles));
+the assistant keeps the choice. "Probe hören" plays the voice (`static/voices/`) and goes on with the next one chosen.
+Holding the button stays push to talk with its own model. The browser's echo cancellation lets Duplex hear the user
+while it speaks.
 
 ## What waits for a click
 

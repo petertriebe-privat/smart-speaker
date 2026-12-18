@@ -68,13 +68,13 @@ func TestSetProfile(t *testing.T) {
 	if id := d.voiceProfile().ID; id != voiceprofile.Default {
 		t.Errorf("nothing chosen: %s", id)
 	}
-	d.webKey("profile duplex-tutor")
+	d.webKey("profile duplex-tutor-5")
 	d.webKey("profile unknown")
-	d.setProfile(true, "Gemini Live: Berater (deutsch)") // Home Assistant sends the name
-	if v, c := d.voiceProfile().ID, d.callProfile().ID; v != "duplex-tutor" || c != "live1-advisor" {
+	d.setProfile(true, "Gemini Live: Berater, ruhig und besonnen") // Home Assistant sends the name
+	if v, c := d.voiceProfile().ID, d.callProfile().ID; v != "duplex-tutor-5" || c != "live1-advisor-11" {
 		t.Errorf("speaker %s, phone %s", v, c)
 	}
-	if v := config.LoadHA(dir); v.VoiceProfile != "duplex-tutor" || v.CallProfile != "live1-advisor" {
+	if v := config.LoadHA(dir); v.VoiceProfile != "duplex-tutor-5" || v.CallProfile != "live1-advisor-11" {
 		t.Errorf("kept: %+v", v)
 	}
 }

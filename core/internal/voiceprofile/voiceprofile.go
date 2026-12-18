@@ -6,13 +6,14 @@ package voiceprofile
 import (
 	"cmp"
 	"slices"
+	"strings"
 )
 
 const (
 	OpenAI = "openai" // GPT Live
 	Gemini = "gemini" // Google's Live Interactions API
 
-	// DuplexModel listens while it talks; it does not call tools reliably (live/gemini.go).
+	// DuplexModel listens while it talks; it calls tools for some requests only (live/duplex.go).
 	DuplexModel = "gemini-live-duplex-1"
 	Live1Model  = "gemini-live-1"
 
@@ -36,26 +37,67 @@ type Profile struct {
 	Effort  string `json:"effort,omitempty"`  // its reasoning
 }
 
-// Duplex: the model talks and listens at once and gets no tools of its own.
+// Duplex: the model talks and listens at once; the backend listens along.
 func (p Profile) Duplex() bool { return p.Provider == Gemini && p.Model == DuplexModel }
 
-func gemini(id, name, model, voice string) Profile {
-	p := Profile{ID: id, Name: name, Provider: Gemini, Model: model, Voice: voice, Language: "de-DE", Thinking: "low"}
-	if model == DuplexModel {
-		p.Lively = "high"
+// Engine: the speech model as the page names it.
+func (p Profile) Engine() string {
+	switch {
+	case p.Duplex():
+		return "Gemini Duplex"
+	case p.Provider == Gemini:
+		return "Gemini Live"
 	}
-	return p
+	return "GPT Live"
 }
 
-var builtin = []Profile{
-	{ID: Default, Name: "GPT Live", Provider: OpenAI},
-	gemini("duplex-concierge", "Duplex: Concierge (britisch)", DuplexModel, "en-gb-concierge-1"),
-	gemini("duplex-storyteller", "Duplex: Erzähler (britisch)", DuplexModel, "en-gb-storyteller-4"),
-	gemini("duplex-tutor", "Duplex: Tutor (britisch)", DuplexModel, "en-gb-tutor-8"),
-	gemini("duplex-advisor", "Duplex: Berater (deutsch)", DuplexModel, "de-de-advisor-11"),
-	gemini("live1-concierge", "Gemini Live: Concierge (britisch)", Live1Model, "en-gb-concierge-1"),
-	gemini("live1-advisor", "Gemini Live: Berater (deutsch)", Live1Model, "de-de-advisor-11"),
+// VoiceName: the name without its model.
+func (p Profile) VoiceName() string {
+	if _, voice, ok := strings.Cut(p.Name, ": "); ok {
+		return voice
+	}
+	return p.Name
 }
+
+// voices: Google's presets whose own language is German, the deepest first (measured from what
+// Duplex 1 says with them; devices/web/static/voices has it as samples). The British ones speak
+// German with a heavy accent. GET /v1beta/voices?type=prebuilt lists all.
+var voices = []struct{ id, name string }{
+	{"concierge-7", "Butler, tief und entspannt"},
+	{"csagent-5", "Älterer Herr, tief und vertraulich"},
+	{"storyteller-7", "Philosoph, tief und nachdenklich"},
+	{"storyteller-5", "Naturfilm, tief und sachlich"},
+	{"tutor-6", "Professor, ruhig und nahbar"},
+	{"techagent-3", "Techniker, gelassen"},
+	{"tutor-5", "Professor, klar und bestimmt"},
+	{"advisor-10", "Arzt, klar und freundlich"},
+	{"advisor-4", "Anwalt, selbstbewusst"},
+	{"assistant-9", "Assistent, klar und höflich"},
+	{"concierge-5", "Concierge, kühl und souverän"},
+	{"assistant-6", "Filmstimme, sonor"},
+	{"storyteller-8", "Naturfilm, volltönend"},
+	{"advisor-6", "Anwalt, warm und vornehm"},
+	{"concierge-10", "Concierge, präzise"},
+	{"advisor-11", "Berater, ruhig und besonnen"},
+	{"storyteller-2", "Erzähler, hell und klar"},
+	{"assistant-4", "Frau, warm mit trockenem Humor"},
+	{"advisor-5", "Frau, samtig und ruhig"},
+	{"storyteller-6", "Frau, volltönend und sanft"},
+	{"advisor-1", "Frau, sachlich und direkt"},
+}
+
+var builtin = func() []Profile {
+	list := []Profile{{ID: Default, Name: "GPT Live", Provider: OpenAI}}
+	for _, v := range voices {
+		list = append(list, Profile{ID: "duplex-" + v.id, Name: "Duplex: " + v.name, Provider: Gemini, Model: DuplexModel,
+			Voice: "de-de-" + v.id, Language: "de-DE", Thinking: "low", Lively: "high"})
+	}
+	for _, v := range voices {
+		list = append(list, Profile{ID: "live1-" + v.id, Name: "Gemini Live: " + v.name, Provider: Gemini, Model: Live1Model,
+			Voice: "de-de-" + v.id, Language: "de-DE", Thinking: "low"})
+	}
+	return list
+}()
 
 // List: the built-in profiles with the device's own (settings voice_profiles): one with the same id
 // replaces it, others follow. Incomplete ones are left out.

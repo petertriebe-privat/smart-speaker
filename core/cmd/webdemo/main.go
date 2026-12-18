@@ -100,7 +100,11 @@ func main() {
 
 	profiles := func(chosen string) {
 		say("profiles", map[string]any{"chosen": chosen, "list": []map[string]string{
-			{"id": "gpt-live", "name": "GPT Live"}, {"id": "duplex", "name": "Duplex: <b>Concierge</b>"}}})
+			{"id": "gpt-live", "name": "GPT Live", "engine": "GPT Live"},
+			{"id": "duplex", "name": "<b>Butler</b>", "engine": "Gemini Duplex", "voice": "de-de-concierge-7"},
+			{"id": "duplex-2", "name": "Concierge", "engine": "Gemini Duplex", "voice": "de-de-concierge-5"},
+			{"id": "live1", "name": "Butler", "engine": "Gemini Live", "voice": "de-de-concierge-7"},
+			{"id": "live1-2", "name": "Concierge", "engine": "Gemini Live", "voice": "de-de-concierge-5"}}})
 	}
 	profiles("gpt-live")
 

@@ -55,7 +55,7 @@ device: Home Assistant's selects "Sprachprofil" and "Sprachprofil Telefon", the 
 
 ```json
 "voice_profiles": [{"id": "duplex-calm", "name": "Duplex, calm", "provider": "gemini", "model": "gemini-live-duplex-1",
-  "voice": "en-gb-concierge-1", "language": "de-DE", "thinking": "low", "lively": "low", "backend": "gpt-6-luna", "effort": "low"}]
+  "voice": "de-de-concierge-7", "language": "de-DE", "thinking": "low", "lively": "low", "backend": "gpt-6-luna", "effort": "low"}]
 ```
 
 Google's models need `GEMINI_API_KEY`. If they do not answer within 6 s, GPT Live takes the conversation over (what was
@@ -69,13 +69,15 @@ TV (push to talk only).
 |---|---|
 | GPT Live | hosted delegation, the tools' calls come to the device |
 | Gemini Live 1 (`live/gemini.go`) | its one function `delegate`, run by the device (`Hooks.Delegate`) |
-| Gemini Live Duplex 1 (`live/duplex.go`) | not at all: the backend listens along (`Hooks.Listen`) |
+| Gemini Live Duplex 1 (`live/duplex.go`) | the backend listens along (`Hooks.Listen`) and alone acts; its function `ask_house` only fetches the result |
 
-**Duplex and tools** (measured 2026-12-18, `gemini-live-duplex-1`, v1beta): asked to switch a light, it called the
-declared function in 1 of about 45 conversations and yet said "the light is on". Prompt, name and schema of the function,
-thinking level, voice, language (German, English), room noise, pauses, `interaction.update` and a second sentence made
-no difference; `gemini-live-1` called it in 5 of 5 with the same code. Google's docs warn that tools "may occasionally be
-delayed or skipped". It also takes no text once it runs. Therefore:
+**Duplex and tools** (measured 2026-12-18, `gemini-live-duplex-1`, v1beta): it calls a declared function for what can be
+looked up or entered (weather, calendar, mail, an appointment: every time), but not for what a device has to do (lights,
+timers, music, heating: not once in this comparison, and in 1 of about 45 earlier conversations about a light), and says
+"one moment" or even "the light is on" all the same. Prompt, name and schema of the function, thinking level, voice,
+language and room noise made no difference, nor did the transport: Google's own web SDK over WebRTC in Chrome behaves
+like the WebSocket. `gemini-live-1` calls it for all of them. Google's docs recommend Duplex for natural flow and Gemini
+Live 1 for dependable tools, telephony and languages other than English. Duplex also takes no text once it runs. Therefore:
 
 - The user's words come as a transcript about 0.5 s behind. After each sentence (0.35 s after a full stop, else 1.3 s) the
   backend gets the newest part of the conversation and acts, or answers `NONE`. One part at a time; what is said
@@ -83,6 +85,10 @@ delayed or skipped". It also takes no text once it runs. Therefore:
 - The result is spoken into the microphone's stream, for the model only: "Hausmeldung: Licht im Wohnzimmer an." (made by
   `TTS_MODEL`, streamed, 1.35x). The instructions tell the model about this second voice. Notices, greetings and the
   hang-up notes take the same way. Their words are taken out of the transcript.
+- When the model has called `ask_house`, the result goes back as the function's, not as a report; a report that has not
+  been spoken yet is dropped. The call itself starts nothing the backend has heard already, so nothing runs twice.
+- A report's transcript is not the user's. The model misheard one as "Ach nein, das Licht ist an", and the backend
+  switched the light off: so what is transcribed during a report counts only if the microphone heard the user.
 - The user goes first: when the microphone hears them, a report stops and is told again afterwards. Mixed, the model
   understood neither: it lost the user's question and made an answer up.
 - A tool that takes longer than 2.5 s gets a report that there is no result yet: left without word for 4 to 10 s, the
@@ -92,7 +98,12 @@ Result with the real session code and a stand-in house (three voices, 45 s each:
 while it explains a refrigerator): 9 of 9 requests done, none claimed before; done about 2.5 s after the request, told
 about 10 s after it. GPT Live tells it after about 2 to 6 s.
 
-**Comparing:** `go run ./cmd/voicecompare -profiles gpt-live,duplex-concierge,live1-concierge -seconds 45 -out <dir>
+**Voices.** 21 of Google's 87 German presets, for both models; the British ones speak German with a heavy accent and are
+gone. `devices/web/static/voices/` has a sample of each, recorded from Duplex itself. Any other preset (`GET
+/v1beta/voices?type=prebuilt`) works in `voice_profiles`. Two presets listed as male sound female (`csagent-8`, `tutor-1`).
+Google allows 25 new Duplex sessions a minute (tier 2).
+
+**Comparing:** `go run ./cmd/voicecompare -profiles gpt-live,duplex-concierge-7,live1-concierge-7 -seconds 45 -out <dir>
 light.wav@1 weather.wav@8` plays the same recordings to several profiles at once and prints who said what when, with the
 tools, and writes a stereo recording of each. The models are the real, paid ones; the house is a stand-in.
 

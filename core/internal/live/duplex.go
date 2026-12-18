@@ -17,14 +17,17 @@ import (
 	"echo-assistant/internal/voiceprofile"
 )
 
-// gemini-live-duplex-1 called a declared function in 1 of some 45 test conversations (18.12.2026)
-// and said "the light is on" all the same; gemini-live-1 called it every time. It also takes no
-// text once it runs. So it gets no functions: the backend listens along (Hooks.Listen gets what the
-// two say, part by part) and does what the user asks for, also while the two go on talking. Its
-// results and every notice reach the model through its ear: a voice only it hears says
-// "Hausmeldung: …" in the microphone's stream. All 8 test conversations passed it on in their own
-// words; where it came 4 to 10 s late, 2 had made something up before. So reports have to be quick,
-// and a longer wait gets one that says there is nothing yet.
+// gemini-live-duplex-1 calls a function for what can be looked up (calendar, mail, weather), but not
+// for what a device has to do: lights, timers, music and heating never came in dozens of test
+// conversations (18.12.2026, over WebSocket and WebRTC), and it said "the light is on" all the same.
+// It also takes no text once it runs. So the backend listens along (Hooks.Listen gets what the two
+// say, part by part) and alone does what the user asks for, also while the two go on talking. Its
+// result reaches the model in one of two ways:
+//   - the model called ask_house for it: as the function's result;
+//   - else, and for every notice, through its ear: a voice only it hears says "Hausmeldung: …" in the
+//     microphone's stream. All 8 test conversations passed it on in their own words; where it came 4
+//     to 10 s late, 2 had made something up before. So a longer wait gets a report that there is
+//     nothing yet.
 
 var (
 	duplexRest     = ms("DUPLEX_REST_MS", 1300)         // the user paused: the backend gets it
@@ -39,10 +42,12 @@ const (
 	reportMax   = 300 // bytes, about 15 s
 	reportSpeed = 1.35
 	reportTries = 3
-	reportLead  = geminiRate / 4 // 250 ms before it begins: the rest is made meanwhile
-	reportEcho  = 1500 * time.Millisecond
+	reportLead  = geminiRate / 4          // 250 ms before it begins: the rest is made meanwhile
+	reportEcho  = 1500 * time.Millisecond // the transcript is at most so far behind
 	stillBusy   = "Es dauert noch, es gibt noch kein Ergebnis."
 	nothingToDo = "NONE" // Hooks.Listen: the user asked for nothing
+	askHouse    = "ask_house"
+	callFresh   = 15 * time.Second // a call this long after its result still means it
 )
 
 const duplexNote = "\n\n# Delegating (this replaces what is said about it above)\n" +
@@ -54,7 +59,16 @@ const duplexNote = "\n\n# Delegating (this replaces what is said about it above)
 	"on, off or found, and never state such facts, before its " + reportWord + " came.\n" +
 	"- When it comes, pass its content on at once in your own words, in one short sentence, without mentioning the " +
 	reportWord + ". If it asks something, ask the user.\n" +
-	"- Never begin a sentence with „" + reportWord + "“ yourself.\n"
+	"- Never begin a sentence with „" + reportWord + "“ yourself.\n" +
+	"- Call " + askHouse + " whenever the user asks for anything in the house or wants something looked up. Its result " +
+	"counts like a " + reportWord + "; often the " + reportWord + " comes instead of it.\n"
+
+func askHouseTool() map[string]any {
+	return map[string]any{"type": "function", "name": askHouse,
+		"description": "Does anything in the house and looks anything up: lights, music, calendar, mail, weather, news. Returns the result.",
+		"parameters": map[string]any{"type": "object", "required": []string{"task"},
+			"properties": map[string]any{"task": map[string]any{"type": "string", "description": "the complete task in German"}}}}
+}
 
 // Google's own wording for the two behaviours (docs: live-api/duplex), to stand after the persona.
 const duplexLively = "\nModel backchannel frequency: HIGH.\n- Actively emit ultra-brief (1-3 words, <= 800ms), " +
@@ -132,6 +146,20 @@ type ear struct {
 	voiceAt    time.Time // the microphone heard the user
 	listening  bool      // the backend works on a part of it
 	thread     string
+
+	part   int         // counts the parts the backend got
+	calls  []houseCall // ask_house, waiting for a part's result
+	last   string      // the last part's result, "" = none or already used
+	lastAt time.Time
+	told   bool   // the model heard it as a report
+	recall string // a report that need not be spoken any more
+}
+
+// houseCall: the model called ask_house.
+type houseCall struct {
+	id, task string
+	part     int  // the part with the user's request
+	again    bool // the backend had found nothing to do in it and got the task itself
 }
 
 var (
@@ -139,13 +167,15 @@ var (
 	wordsOf     = regexp.MustCompile(`[\p{L}\p{N}]+`)
 )
 
-// ofReport: the words belong to the report in the model's ear. With g.mu held.
+// ofReport: the words belong to the report in the model's ear: they begin like one, or the
+// microphone has not heard the user. The model does not always get the first word right: it made
+// "Ach nein, das Licht ist an" of a report, and the backend switched it off (19.12.2026). With g.mu held.
 func (e *ear) ofReport(text string, now time.Time) bool {
 	if now.After(e.reportTill) {
 		e.inReport = false
 		return false
 	}
-	if e.inReport = e.inReport || reportStart.MatchString(text); !e.inReport || !e.voice {
+	if e.inReport = e.inReport || reportStart.MatchString(text) || now.Sub(e.voiceAt) > reportEcho; !e.inReport || !e.voice {
 		return e.inReport
 	}
 	for _, w := range wordsOf.FindAllString(strings.ToLower(text), -1) {
@@ -193,6 +223,7 @@ func (g *gemini) due(now time.Time) string {
 	text := strings.TrimSpace(e.said.String())
 	e.said.Reset()
 	e.saidBy, e.userNew, e.listening = "", false, true
+	e.part++
 	return text
 }
 
@@ -201,6 +232,81 @@ func (g *gemini) attentive() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.ear.listening || g.ear.userNew
+}
+
+// asked: the model called ask_house. The backend has heard the request too and may have the result
+// already; else the call waits for it. Nothing is done twice: only the backend acts.
+func (g *gemini) asked(id, task string, now time.Time) (answer string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := &g.ear
+	switch {
+	case e.userNew:
+		e.calls = append(e.calls, houseCall{id: id, task: task, part: e.part + 1})
+	case e.listening:
+		e.calls = append(e.calls, houseCall{id: id, task: task, part: e.part})
+	case e.last != "" && now.Sub(e.lastAt) < callFresh:
+		answer = e.last
+		e.last = ""
+		if e.told {
+			return "Already reported to you as " + reportWord + ". Do not say it a second time."
+		}
+		e.recall = spokenNote(answer)
+	default:
+		g.handOver(houseCall{id: id, task: task})
+	}
+	return answer
+}
+
+// handOver gives the backend the model's wording of a task it has not seen in the conversation.
+// With g.mu held.
+func (g *gemini) handOver(c houseCall) {
+	e := &g.ear
+	c.part, c.again = e.part+1, true
+	e.calls = append(e.calls, c)
+	e.said.WriteString("\n(The voice assistant asks you to do this for the user now, if it is not done yet: " + c.task + ")")
+	e.saidBy, e.userNew, e.userEnd = "", true, true
+}
+
+// settle: the calls that wait for the current part's result; none: it has to be spoken. Where there
+// was nothing to do in what the user said, the backend gets the model's wording of the task.
+func (g *gemini) settle(out string, nothing bool, now time.Time) (ids []string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := &g.ear
+	var rest, retry []houseCall
+	for _, c := range e.calls {
+		switch {
+		case c.part > e.part:
+			rest = append(rest, c)
+		case nothing && !c.again:
+			retry = append(retry, c)
+		default:
+			ids = append(ids, c.id)
+		}
+	}
+	e.calls = rest
+	for _, c := range retry {
+		g.handOver(c)
+	}
+	e.last, e.lastAt, e.told, e.recall = "", now, false, ""
+	if !nothing && len(ids) == 0 {
+		e.last = out
+	}
+	return ids
+}
+
+// called: the model waits for a function's result.
+func (g *gemini) called() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.ear.calls) > 0
+}
+
+func (s *Session) houseResult(id, out string) {
+	log.Printf("[Delegation] %s gets %.200q", askHouse, out)
+	s.geminiSend(map[string]any{"event_type": "function_result", "call_id": id, "name": askHouse,
+		"is_error": false, "result": map[string]any{"result": out}})
 }
 
 // remind: the assistant announced something and no tool has run: the backend, which knows what was
@@ -259,7 +365,9 @@ func (s *Session) duplexHeard(g *gemini, text string) {
 				case <-finished:
 				case <-g.done:
 				case <-time.After(duplexPatience):
-					g.report(stillBusy)
+					if !g.called() {
+						g.report(stillBusy)
+					}
 				}
 			}()
 		}
@@ -284,16 +392,22 @@ func (s *Session) duplexHeard(g *gemini, text string) {
 		}
 	}
 	s.mu.Unlock()
-	if nothing {
-		if len(ran) == 0 || slices.Contains(ran, "end_call") {
-			return
-		}
-		out = "Erledigt, worum der Nutzer gerade gebeten hat." // "NONE" after the tool (18.12.2026)
-	}
-	if strings.HasPrefix(out, "Error") {
+	switch {
+	case nothing && len(ran) > 0 && !slices.Contains(ran, "end_call"):
+		out, nothing = "Erledigt, worum der Nutzer gerade gebeten hat.", false // "NONE" after the tool (18.12.2026)
+	case strings.HasPrefix(out, "Error"):
 		out = "Das hat nicht geklappt, im Hintergrund gab es einen Fehler."
 	}
-	g.report(out)
+	ids := g.settle(out, nothing, time.Now())
+	if nothing {
+		out = "Nothing to do for this."
+	}
+	for _, id := range ids {
+		s.houseResult(id, out)
+	}
+	if !nothing && len(ids) == 0 {
+		g.report(out)
+	}
 }
 
 // --- Reports -------------------------------------------------------------------------------------
@@ -461,6 +575,15 @@ func (s *Session) tell(g *gemini, text string) {
 		for {
 			p, all := made()
 			g.mu.Lock()
+			if g.ear.recall == text { // the model has it as ask_house's result
+				g.ear.recall = ""
+				g.mu.Unlock()
+				g.sendMu.Lock()
+				g.inject = nil
+				g.sendMu.Unlock()
+				log.Printf("[Report] not needed any more: %s", text)
+				return
+			}
 			cut = g.ear.voice && try < reportTries
 			g.ear.reportTill = time.Now().Add(reportEcho) // its transcript follows later
 			g.mu.Unlock()
@@ -486,6 +609,9 @@ func (s *Session) tell(g *gemini, text string) {
 		length := time.Duration(sent) * time.Second / geminiRate
 		log.Printf("[Report] (ready in %.1f s, %.1f s long, user spoke into it: %v) %s", ready.Seconds(), length.Seconds(), cut, text)
 		if !cut {
+			g.mu.Lock()
+			g.ear.told = g.ear.told || spokenNote(g.ear.last) == text
+			g.mu.Unlock()
 			wait(duplexGap)
 			return
 		}

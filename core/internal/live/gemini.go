@@ -28,8 +28,8 @@ import (
 // gemini-live-1 takes turns. It has one function, delegate, whose task runs the backend
 // (Hooks.Delegate), and takes notes as text.
 //
-// gemini-live-duplex-1 listens while it talks: it puts in a "mhm" and interrupts. It gets its
-// results and notices through its ear (duplex.go).
+// gemini-live-duplex-1 listens while it talks: it puts in a "mhm" and interrupts. Its one function,
+// ask_house, it calls for some requests only; the rest goes through its ear (duplex.go).
 
 var (
 	geminiURL     = "wss://generativelanguage.googleapis.com/v1beta/interactions/live"
@@ -116,6 +116,7 @@ func (s *Session) geminiCreate(g *gemini, req Request) map[string]any {
 	instructions := s.hooks.Instructions(req)
 	if g.duplex {
 		instructions += duplexInstructions(p, req)
+		create["tools"] = []any{askHouseTool()}
 	} else {
 		instructions += geminiDelegateNote
 		create["tools"] = []any{delegateTool()}
@@ -393,8 +394,18 @@ func (s *Session) geminiEvent(g *gemini, data []byte) {
 	case "output.audio.stop":
 		s.stall.idle()
 	case "function_call":
-		if ev.Name == "delegate" {
+		switch ev.Name {
+		case "delegate":
 			s.geminiDelegate(ev.CallID, ev.Arguments)
+		case askHouse:
+			var args struct {
+				Task string `json:"task"`
+			}
+			json.Unmarshal(ev.Arguments, &args)
+			log.Printf("[Delegation] %s: %.160q", askHouse, args.Task)
+			if answer := g.asked(ev.CallID, args.Task, time.Now()); answer != "" {
+				s.houseResult(ev.CallID, answer)
+			}
 		}
 	case "interaction.status_update":
 		if u := ev.Usage; u.AudioSeconds > 0 { // every 15 s

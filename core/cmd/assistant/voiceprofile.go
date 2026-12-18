@@ -124,12 +124,14 @@ func (d *device) webProfiles() {
 		return
 	}
 	type choice struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Engine string `json:"engine"`
+		Voice  string `json:"voice"` // the sample's name, "" = none
 	}
 	var list []choice
 	for _, p := range d.profiles() {
-		list = append(list, choice{p.ID, p.Name})
+		list = append(list, choice{p.ID, p.VoiceName(), p.Engine(), p.Voice})
 	}
 	webSend("profiles", map[string]any{"list": list, "chosen": d.voiceProfile().ID})
 }

@@ -2,7 +2,7 @@
 // each makes of them: who said what when, which tools ran, what it cost in time. The models and the
 // backend are the real ones (paid: a minute of each profile); the house is a stand-in.
 //
-//	go run ./cmd/voicecompare -secrets ../local/secrets.h -profiles gpt-live,duplex-concierge \
+//	go run ./cmd/voicecompare -secrets ../local/secrets.h -profiles gpt-live,duplex-concierge-7 \
 //	    -seconds 30 -out <directory> hello.wav@1 light.wav@12
 //
 // The recordings are 16-bit mono WAV; @ is the second they begin at. -out gets a stereo WAV per
@@ -38,7 +38,7 @@ const rate = audio.SpeakerRate
 
 var (
 	secrets  = flag.String("secrets", "../local/secrets.h", "OPENAI_API_KEY and GEMINI_API_KEY as #define lines")
-	profiles = flag.String("profiles", "gpt-live,duplex-concierge,live1-concierge", "ids, comma separated")
+	profiles = flag.String("profiles", "gpt-live,duplex-concierge-7,live1-concierge-7", "ids, comma separated")
 	seconds  = flag.Int("seconds", 30, "length of the conversation")
 	out      = flag.String("out", "", "directory for the recordings")
 	slow     = flag.Duration("slow", 300*time.Millisecond, "how long the stand-in house takes for a tool")

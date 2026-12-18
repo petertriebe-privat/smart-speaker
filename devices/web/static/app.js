@@ -139,7 +139,10 @@ function receive(m) {
     case "ask": approval(m.ask); break;
     case "profiles": showProfiles(m.profiles); break;
     case "note": $("voice-note").textContent = m.note.text; $("voice-note").hidden = false; break;
-    case "mic": voice.setMic(m.on); break;
+    case "mic":
+      if (m.on) stopSample(); // the microphone would hear it
+      voice.setMic(m.on);
+      break;
     case "card": voice.card(m.card); break;
     case "show":
       if (m.card) showVoice(true);
@@ -604,15 +607,59 @@ function showVoice(on) {
   $("app").classList.toggle("voice", on);
   $("voice-toggle").setAttribute("aria-pressed", String(on));
   if (on) voice.show();
-  else voice.hide();
+  else {
+    voice.hide();
+    stopSample();
+  }
 }
-// The speech model and voice: the next conversation takes the choice.
+// The speech model and its voice: the next conversation takes the choice. A change of the model keeps
+// the voice. The samples are what Duplex says with each voice.
+let profiles = [], sample = null;
+const profileNow = () => profiles.find((p) => p.id === $("voice-name").value);
 function showProfiles({ list, chosen }) {
-  const select = $("profile").querySelector("select");
-  select.replaceChildren(...list.map((p) => new Option(p.name, p.id, false, p.id === chosen)));
+  profiles = list;
+  const now = list.find((p) => p.id === chosen) || list[0];
+  if (!now) return;
+  $("engine").replaceChildren(...[...new Set(list.map((p) => p.engine))].map((e) => new Option(e, e, false, e === now.engine)));
+  const own = list.filter((p) => p.engine === now.engine);
+  $("voice-name").replaceChildren(...own.map((p) => new Option(p.name, p.id, false, p.id === now.id)));
+  $("voice-name").hidden = own.length < 2;
+  $("sample").hidden = !now.voice;
   $("profile").hidden = list.length < 2;
 }
-$("profile").addEventListener("change", (e) => send({ t: "profile", id: e.target.value }));
+function choose(p) {
+  const playing = !!sample;
+  stopSample();
+  showProfiles({ list: profiles, chosen: p.id });
+  send({ t: "profile", id: p.id });
+  if (playing) playSample(); // listening through the voices
+}
+function stopSample() {
+  sample?.pause();
+  sample = null;
+  $("sample").textContent = "Probe hören";
+  $("sample").setAttribute("aria-pressed", "false");
+}
+function playSample() {
+  const p = profileNow();
+  if (!p?.voice) return;
+  const audio = sample = new Audio(`/voices/${encodeURIComponent(p.voice)}.mp3`);
+  $("sample").textContent = "Anhalten";
+  $("sample").setAttribute("aria-pressed", "true");
+  audio.addEventListener("ended", () => { if (sample === audio) stopSample(); });
+  audio.play().catch(() => {
+    if (sample !== audio) return; // stopped before it began
+    stopSample();
+    $("voice-note").textContent = "Für diese Stimme gibt es keine Hörprobe.";
+    $("voice-note").hidden = false;
+  });
+}
+$("engine").addEventListener("change", (e) => {
+  const own = profiles.filter((p) => p.engine === e.target.value), voice = profileNow()?.voice;
+  choose(own.find((p) => p.voice === voice) || own[0]);
+});
+$("voice-name").addEventListener("change", () => choose(profileNow()));
+$("sample").addEventListener("click", () => sample ? stopSample() : playSample());
 $("voice-toggle").addEventListener("click", () => showVoice(!voice.open));
 $("voice-close").addEventListener("click", () => { showVoice(false); $("voice-toggle").focus(); });
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -216,7 +217,7 @@ func TestDuplexListensAndReports(t *testing.T) {
 	}})
 	s.Start(Request{Phone: true, Line: l, Reason: "x"})
 	c := f.conn()
-	if create := f.next("interaction.create"); create["tools"] != nil || !strings.Contains(create["system_instruction"].(string), reportWord) {
+	if create := f.next("interaction.create"); !strings.Contains(jsonOf(create["tools"]), askHouse) || !strings.Contains(create["system_instruction"].(string), reportWord) {
 		t.Errorf("create: %v", create)
 	}
 	say(t, c, created)
@@ -256,6 +257,57 @@ func TestDuplexListensAndReports(t *testing.T) {
 		t.Errorf("the report is in the transcript: %s", full)
 	}
 	s.finish()
+}
+
+// A call of ask_house gets the result of what the backend did anyway: nothing runs twice, and what
+// the function brought is not spoken as a report too.
+func TestAskHouse(t *testing.T) {
+	now := time.Now()
+	heard := func(text string) *gemini {
+		g := &gemini{}
+		g.heard(true, text, now.Add(-2*duplexRest))
+		return g
+	}
+
+	g := heard("Was steht im Kalender?") // the call comes before the backend begins, and while it works
+	if got := g.asked("c1", "Kalender", now); got != "" {
+		t.Errorf("answered at once: %q", got)
+	}
+	g.due(now)
+	g.asked("c2", "Kalender", now)
+	g.heard(true, "Und das Wetter?", now)
+	g.asked("c3", "Wetter", now)
+	if ids := g.settle("Nichts.", false, now); !slices.Equal(ids, []string{"c1", "c2"}) || !g.called() {
+		t.Errorf("settled %v", ids)
+	}
+
+	g = heard("Licht an.") // the result was first
+	g.due(now)
+	if ids := g.settle("Licht an.", false, now); len(ids) != 0 {
+		t.Errorf("settled %v", ids)
+	}
+	g.ear.listening = false
+	if got := g.asked("c1", "Licht", now); got != "Licht an." || g.ear.recall != "Licht an." {
+		t.Errorf("answer %q, recalled %q", got, g.ear.recall)
+	}
+	g.ear.last, g.ear.told = "Licht an.", true
+	if got := g.asked("c2", "Licht", now); !strings.HasPrefix(got, "Already") {
+		t.Errorf("told twice: %q", got)
+	}
+
+	g = heard("Hm, der Kalender.") // the backend saw no request: it gets the task once
+	g.asked("c1", "Termine morgen", now)
+	g.due(now)
+	if ids := g.settle("", true, now); len(ids) != 0 {
+		t.Errorf("settled %v", ids)
+	}
+	g.ear.listening = false
+	if text := g.due(now); !strings.Contains(text, "Termine morgen") {
+		t.Errorf("handed over: %q", text)
+	}
+	if ids := g.settle("", true, now); !slices.Equal(ids, []string{"c1"}) || g.called() {
+		t.Errorf("settled %v", ids)
+	}
 }
 
 func TestGeminiResumes(t *testing.T) {
@@ -337,6 +389,21 @@ func TestUserBeforeReport(t *testing.T) {
 		if got := g.heard(true, c.text, now); got != c.user {
 			t.Errorf("%q: the user's %v, want %v", c.text, got, c.user)
 		}
+	}
+}
+
+// A report whose first word was misheard is not the user's: the microphone heard nobody.
+func TestMisheardReport(t *testing.T) {
+	now := time.Now()
+	g := &gemini{}
+	g.ear.reportTill, g.ear.voiceAt = now.Add(time.Second), now.Add(-2*time.Second)
+	if g.heard(true, " Ach nein,", now) || g.heard(true, " das Licht ist an.", now) {
+		t.Error("taken for the user's words")
+	}
+	g = &gemini{}
+	g.ear.reportTill, g.ear.voiceAt = now.Add(time.Second), now.Add(-time.Second)
+	if !g.heard(true, " in Hamburg?", now) { // the end of what they said just before it
+		t.Error("the user's last words were dropped")
 	}
 }
 
