@@ -9,7 +9,7 @@ The Android apps of Jarvis (#108, #75), one Gradle build:
 | `phone/` | The phone app (#75): a Jarvis of its own with the HUD upright and Jarvis' button ([below](#the-phone-app)) |
 | `wear/` | The watch app (Wear OS): a remote of the phone app, a tile and a complication that start and end a conversation ([below](#the-watch-app)) |
 
-Both apps use GPT-Live 1.1 (`gpt-live-1.1`) through the shared Go core when running in GPT Live
+Both apps use GPT-Live 1.2 (`gpt-live-1.2`) through the shared Go core when running in GPT Live
 mode. The Fire TV's other selectable speech modes and the phone's Realtime push-to-talk mode
 are unchanged.
 
