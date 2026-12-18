@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -11,6 +13,7 @@ import (
 	"echo-assistant/internal/errorlog"
 	"echo-assistant/internal/hamqtt"
 	"echo-assistant/internal/live"
+	"echo-assistant/internal/prompts"
 	"echo-assistant/internal/voiceprofile"
 )
 
@@ -22,8 +25,34 @@ func (d *device) profiles() []voiceprofile.Profile {
 	return voiceprofile.List(d.cfg.Settings.VoiceProfiles)
 }
 
-func (d *device) voiceProfile() voiceprofile.Profile { return d.chosen(&d.profileChoice) }
-func (d *device) callProfile() voiceprofile.Profile  { return d.chosen(&d.callChoice) }
+func (d *device) voiceProfile() voiceprofile.Profile {
+	pace, _ := d.paceChoice.Load().(string)
+	return d.chosen(&d.profileChoice).WithPace(pace)
+}
+
+// setPace: how soon the model answers or chimes in, whatever the voice; not on the phone.
+func (d *device) setPace(pace string) bool {
+	if !slices.Contains(voiceprofile.Paces, pace) {
+		log.Printf("[Profile] no pace: %.60q", pace)
+		return false
+	}
+	d.paceChoice.Store(pace)
+	d.session.SetProfile(d.voiceProfile())
+	log.Printf("[Profile] pace: %s", pace)
+	d.saveHA(func(v *config.HAValues) { v.VoicePace = pace })
+	d.webProfiles()
+	return true
+}
+
+// paceCommand: ctl pace [low|medium|high].
+func (d *device) paceCommand(arg string) string {
+	if arg != "" {
+		d.setPace(arg)
+	}
+	return cmp.Or(d.voiceProfile().Pace, "this model has none")
+}
+
+func (d *device) callProfile() voiceprofile.Profile { return d.chosen(&d.callChoice) }
 
 func (d *device) chosen(choice *atomic.Value) voiceprofile.Profile {
 	id, _ := choice.Load().(string)
@@ -43,6 +72,9 @@ func (d *device) setProfile(call bool, key string) bool {
 		choice, session, what = &d.callChoice, d.phoneSession, "phone calls"
 	}
 	choice.Store(p.ID)
+	if !call {
+		p = d.voiceProfile() // with its pace
+	}
 	session.SetProfile(p)
 	log.Printf("[Profile] %s: %s", what, p.ID)
 	d.saveHA(func(v *config.HAValues) {
@@ -131,7 +163,12 @@ func (d *device) webProfiles() {
 	}
 	var list []choice
 	for _, p := range d.profiles() {
-		list = append(list, choice{p.ID, p.VoiceName(), p.Engine(), p.Voice})
+		voice := p.Voice
+		if voice == "" && p.Provider == voiceprofile.OpenAI {
+			voice = prompts.Text("LIVE_VOICE")
+		}
+		list = append(list, choice{p.ID, p.VoiceName(), p.Engine(), voice})
 	}
-	webSend("profiles", map[string]any{"list": list, "chosen": d.voiceProfile().ID})
+	p := d.voiceProfile()
+	webSend("profiles", map[string]any{"list": list, "chosen": p.ID, "pace": p.Pace})
 }

@@ -25,6 +25,7 @@ import (
 //	               "end"       the conversation ends, if one runs (the page was closed)
 //	               "console 1" a page is open, "console 0" none is: whether show_on_screen works
 //	               "profile <id>" the voice profile from the next conversation on
+//	               "pace <low|medium|high>" how soon the model answers or chimes in, likewise
 //	               "chat {…}"  a request of the written chat (webchat.Request)
 //	               "code {…}"  {"id", "code", "device"}: send the owner this sign-in code
 //	               "approve {…}" {"person", "id", "yes"}: the click on a question
@@ -216,6 +217,8 @@ func (d *device) webKey(line string) bool {
 		d.webEnd()
 	case "profile":
 		d.setProfile(false, rest)
+	case "pace":
+		d.setPace(rest)
 	case "console":
 		on := rest == "1"
 		d.web.mu.Lock()

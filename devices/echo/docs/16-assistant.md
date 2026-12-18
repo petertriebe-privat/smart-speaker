@@ -55,7 +55,7 @@ device: Home Assistant's selects "Sprachprofil" and "Sprachprofil Telefon", the 
 
 ```json
 "voice_profiles": [{"id": "duplex-calm", "name": "Duplex, calm", "provider": "gemini", "model": "gemini-live-duplex-1",
-  "voice": "de-de-concierge-7", "language": "de-DE", "thinking": "low", "lively": "low", "backend": "gpt-6-luna", "effort": "low"}]
+  "voice": "de-de-concierge-7", "language": "de-DE", "thinking": "low", "pace": "low", "backend": "gpt-6-luna", "effort": "low"}]
 ```
 
 Google's models need `GEMINI_API_KEY`. If they do not answer within 6 s, GPT Live takes the conversation over (what was
@@ -98,8 +98,14 @@ Result with the real session code and a stand-in house (three voices, 45 s each:
 while it explains a refrigerator): 9 of 9 requests done, none claimed before; done about 2.5 s after the request, told
 about 10 s after it. GPT Live tells it after about 2 to 6 s.
 
-**Voices.** 21 of Google's 87 German presets, for both models; the British ones speak German with a heavy accent and are
-gone. `devices/web/static/voices/` has a sample of each, recorded from Duplex itself. Any other preset (`GET
+**Pace** ("low", "medium", "high"; the page's third choice, `jarvis ctl pace`, kept whatever the voice; not for phone
+calls): GPT Live from 1.2 on gets it as `speech_eagerness`, how soon it answers in a pause. Duplex gets it as Google's
+instructions for how often it puts in a "mhm" and interrupts ("medium": none, the model's own way; "high" is its
+default here). Gemini Live 1 has nothing like it.
+
+**Voices.** GPT Live: `cedar` (as before), `flitz` (German), `vesper` (British), `stone` (Irish), `meridian` (North
+American); OpenAI's docs list 40. For Google's models 21 of its 87 German presets, for both models; the British ones speak German with a heavy accent and are
+gone. `devices/web/static/voices/` has a sample of each, recorded from GPT Live and Duplex themselves. Any other preset (`GET
 /v1beta/voices?type=prebuilt`) works in `voice_profiles`. Two presets listed as male sound female (`csagent-8`, `tutor-1`).
 Google allows 25 new Duplex sessions a minute (tier 2).
 

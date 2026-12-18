@@ -138,7 +138,7 @@ func geminiSession(model string, h Hooks) (*Session, *line) {
 	h.Instructions = func(Request) string { return "PERSONA" }
 	h.Backend = func(Request) string { return "" }
 	s := New(Options{GeminiKey: "key", Label: "test", Profile: voiceprofile.Profile{ID: "p", Provider: voiceprofile.Gemini,
-		Model: model, Voice: "v", Lively: "high"}}, h, &tools.Registry{}, audio.NewSpeaker(300), nil)
+		Model: model, Voice: "v", Pace: "high"}}, h, &tools.Registry{}, audio.NewSpeaker(300), nil)
 	l := &line{}
 	return s, l
 }

@@ -70,11 +70,16 @@ func TestSetProfile(t *testing.T) {
 	}
 	d.webKey("profile duplex-tutor-5")
 	d.webKey("profile unknown")
+	d.webKey("pace low")
+	d.webKey("pace fast")
+	if p := d.voiceProfile(); p.Pace != "low" || d.callProfile().Pace != "" {
+		t.Errorf("pace %q, phone %q", p.Pace, d.callProfile().Pace)
+	}
 	d.setProfile(true, "Gemini Live: Berater, ruhig und besonnen") // Home Assistant sends the name
 	if v, c := d.voiceProfile().ID, d.callProfile().ID; v != "duplex-tutor-5" || c != "live1-advisor-11" {
 		t.Errorf("speaker %s, phone %s", v, c)
 	}
-	if v := config.LoadHA(dir); v.VoiceProfile != "duplex-tutor-5" || v.CallProfile != "live1-advisor-11" {
+	if v := config.LoadHA(dir); v.VoiceProfile != "duplex-tutor-5" || v.VoicePace != "low" || v.CallProfile != "live1-advisor-11" {
 		t.Errorf("kept: %+v", v)
 	}
 }

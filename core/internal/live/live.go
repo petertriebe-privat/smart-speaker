@@ -732,6 +732,9 @@ func (s *Session) sendSessionStart(req Request) {
 			},
 		},
 	}
+	if p.Pace != "" {
+		session["speech_eagerness"] = p.Pace // gpt-live-1.2 and later
+	}
 	if s.hooks.Triggers != nil && !req.Phone && prompts.Bool("LIVE_DECISION_TRIGGERS", true) {
 		session["triggers"] = s.hooks.Triggers
 	}

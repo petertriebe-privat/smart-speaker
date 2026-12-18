@@ -119,6 +119,7 @@ type device struct {
 	pttButton      bool         // this press was the action button (no conversation was open)
 	realtimeChoice atomic.Value // the Fire TV's voice model chosen in HA (tvboard.go)
 	profileChoice  atomic.Value // string: the voice profile's id (voiceprofile.go)
+	paceChoice     atomic.Value // string: low, medium, high, "" = the profile's
 	callChoice     atomic.Value // string: the same for phone calls
 	tvTurn         tvTurns      // the Fire TV's voice turns: speech to text, backend, text to speech (tvturn.go)
 	screenLive     screenLive   // state and words to the TV in this room (screenlive.go)
@@ -273,6 +274,7 @@ func main() {
 	apiKey, geminiKey := cfg.Secrets.String("OPENAI_API_KEY"), cfg.Secrets.String("GEMINI_API_KEY")
 	d.profileChoice.Store(cfg.Settings.VoiceProfile)
 	d.callChoice.Store(cfg.Settings.CallProfile)
+	d.paceChoice.Store(cfg.Settings.VoicePace)
 	d.session = live.New(live.Options{APIKey: apiKey, EchoGate: cfg.Settings.EchoGate, Label: "speaker", Room: cfg.Settings.Room,
 		Realtime: liveRealtime(cfg.Settings.RealtimeModel), Profile: d.voiceProfile(), GeminiKey: geminiKey},
 		hooks("speaker"), d.registry, d.speaker, d.mic)
@@ -851,6 +853,8 @@ func (d *device) command(line string) string {
 		return d.initiativeCommand(arg)
 	case "errors":
 		return strings.ReplaceAll(strings.TrimSpace(errorlog.Read()), "\n", "\\n")
+	case "pace":
+		return d.paceCommand(arg)
 	case "profile", "callprofile":
 		return d.profileCommand(cmd == "callprofile", arg)
 	case "gate":

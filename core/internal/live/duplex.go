@@ -112,7 +112,7 @@ func duplexGreeting(req Request) string {
 
 func duplexInstructions(p voiceprofile.Profile, req Request) string {
 	text := duplexNote
-	switch p.Lively {
+	switch p.Pace {
 	case "high":
 		text += duplexLively
 	case "low":

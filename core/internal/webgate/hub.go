@@ -26,6 +26,7 @@ import (
 //	chat   {"op", …}   webchat.Request; person and client are set here
 //	voice  {"line"}    the button: hold 1, hold 0, free, tap, barge, end
 //	profile {"id"}     the voice profile from the next conversation on
+//	pace {"pace"}      low, medium, high: how soon the model answers or chimes in, likewise
 //	approve {"id", "yes"} the click on a question; the person is set here
 //	binary             the microphone, 16 kHz s16le mono
 //
@@ -589,6 +590,11 @@ func (h *hub) page(c *client, data []byte) {
 		var id string
 		if json.Unmarshal(m["id"], &id) == nil && id != "" && !strings.ContainsAny(id, "\r\n") && len(id) < 100 {
 			h.toCore("profile " + id)
+		}
+	case "pace":
+		var pace string
+		if json.Unmarshal(m["pace"], &pace) == nil && (pace == "low" || pace == "medium" || pace == "high") {
+			h.toCore("pace " + pace)
 		}
 	case "voice":
 		var line string

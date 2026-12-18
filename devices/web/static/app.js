@@ -615,8 +615,13 @@ function showVoice(on) {
 // The speech model and its voice: the next conversation takes the choice. A change of the model keeps
 // the voice. The samples are what Duplex says with each voice.
 let profiles = [], sample = null;
+// What the pace is for each model: GPT Live waits shorter or longer in a pause, Duplex chimes in.
+const PACES = {
+  "GPT Live": { low: "Lässt ausreden", medium: "Antwortet normal", high: "Antwortet schnell" },
+  "Gemini Duplex": { low: "Hört eher zu", medium: "Redet normal mit", high: "Redet viel mit" },
+};
 const profileNow = () => profiles.find((p) => p.id === $("voice-name").value);
-function showProfiles({ list, chosen }) {
+function showProfiles({ list, chosen, pace }) {
   profiles = list;
   const now = list.find((p) => p.id === chosen) || list[0];
   if (!now) return;
@@ -625,12 +630,15 @@ function showProfiles({ list, chosen }) {
   $("voice-name").replaceChildren(...own.map((p) => new Option(p.name, p.id, false, p.id === now.id)));
   $("voice-name").hidden = own.length < 2;
   $("sample").hidden = !now.voice;
+  const paces = PACES[now.engine];
+  $("pace").hidden = !paces || !pace;
+  if (paces) $("pace").replaceChildren(...Object.entries(paces).map(([id, name]) => new Option(name, id, false, id === pace)));
   $("profile").hidden = list.length < 2;
 }
 function choose(p) {
   const playing = !!sample;
   stopSample();
-  showProfiles({ list: profiles, chosen: p.id });
+  showProfiles({ list: profiles, chosen: p.id }); // the pace comes with the answer
   send({ t: "profile", id: p.id });
   if (playing) playSample(); // listening through the voices
 }
@@ -658,6 +666,7 @@ $("engine").addEventListener("change", (e) => {
   const own = profiles.filter((p) => p.engine === e.target.value), voice = profileNow()?.voice;
   choose(own.find((p) => p.voice === voice) || own[0]);
 });
+$("pace").addEventListener("change", (e) => send({ t: "pace", pace: e.target.value }));
 $("voice-name").addEventListener("change", () => choose(profileNow()));
 $("sample").addEventListener("click", () => sample ? stopSample() : playSample());
 $("voice-toggle").addEventListener("click", () => showVoice(!voice.open));

@@ -69,6 +69,7 @@ type Settings struct {
 	// speaker and on the phone, the id of one of the profiles ("" = GPT Live). VoiceProfiles: more
 	// of them, or other values for a built-in one (internal/voiceprofile).
 	VoiceProfile  string                 `json:"voice_profile"`
+	VoicePace     string                 `json:"voice_pace"` // at the speaker: low, medium, high; "" = the profile's
 	CallProfile   string                 `json:"call_profile"`
 	VoiceProfiles []voiceprofile.Profile `json:"voice_profiles"`
 	// FireTVAlexa: on the Fire TV keep Alexa's voice app (the remote's key opens Alexa); false =
@@ -143,6 +144,7 @@ type HAValues struct {
 	NightVolume     int     `json:"night_volume,omitempty"`
 	RealtimeModel   *string `json:"realtime_model,omitempty"` // "" = GPT Live (the Fire TV's select)
 	VoiceProfile    string  `json:"voice_profile,omitempty"`
+	VoicePace       string  `json:"voice_pace,omitempty"` // low, medium, high; "" = the profile's
 	CallProfile     string  `json:"call_profile,omitempty"`
 }
 

@@ -98,15 +98,16 @@ func main() {
 	go s.Run(context.Background())
 	say("hello", map[string]string{"person": "anna", "name": "Anna", "assistant": "Jarvis"})
 
-	profiles := func(chosen string) {
-		say("profiles", map[string]any{"chosen": chosen, "list": []map[string]string{
-			{"id": "gpt-live", "name": "GPT Live", "engine": "GPT Live"},
+	pace, chosen := "medium", "gpt-live"
+	profiles := func() {
+		say("profiles", map[string]any{"chosen": chosen, "pace": pace, "list": []map[string]string{
+			{"id": "gpt-live", "name": "Cedar", "engine": "GPT Live", "voice": "cedar"},
 			{"id": "duplex", "name": "<b>Butler</b>", "engine": "Gemini Duplex", "voice": "de-de-concierge-7"},
 			{"id": "duplex-2", "name": "Concierge", "engine": "Gemini Duplex", "voice": "de-de-concierge-5"},
 			{"id": "live1", "name": "Butler", "engine": "Gemini Live", "voice": "de-de-concierge-7"},
 			{"id": "live1-2", "name": "Concierge", "engine": "Gemini Live", "voice": "de-de-concierge-5"}}})
 	}
-	profiles("gpt-live")
+	profiles()
 
 	var heard atomic.Int64
 	go func() {
@@ -140,7 +141,11 @@ func main() {
 				}
 			}
 		case "profile":
-			profiles(rest)
+			chosen = rest
+			profiles()
+		case "pace":
+			pace = rest
+			profiles()
 		case "approve":
 			var a struct {
 				Person, ID string

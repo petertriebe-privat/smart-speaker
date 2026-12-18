@@ -31,14 +31,31 @@ type Profile struct {
 	Voice    string `json:"voice,omitempty"`
 	Language string `json:"language,omitempty"` // Gemini: "de-DE"
 	Thinking string `json:"thinking,omitempty"` // Gemini: low, medium, high
-	// Lively: how often Duplex 1 puts in a "mhm" or interrupts: "high" or "low".
-	Lively  string `json:"lively,omitempty"`
+	// Pace: "low", "medium" or "high". GPT Live: how soon it answers in a pause (speech_eagerness);
+	// Duplex 1: how often it puts in a "mhm" or interrupts. Gemini Live 1 has nothing like it.
+	Pace    string `json:"pace,omitempty"`
 	Backend string `json:"backend,omitempty"` // the model with the tools
 	Effort  string `json:"effort,omitempty"`  // its reasoning
 }
 
 // Duplex: the model talks and listens at once; the backend listens along.
 func (p Profile) Duplex() bool { return p.Provider == Gemini && p.Model == DuplexModel }
+
+// Paces: the values of Pace.
+var Paces = []string{"low", "medium", "high"}
+
+// WithPace: the pace the user chose, "" = the profile's own; "" back = the model has none.
+func (p Profile) WithPace(pace string) Profile {
+	switch {
+	case p.Provider == Gemini && !p.Duplex():
+		p.Pace = ""
+	case slices.Contains(Paces, pace):
+		p.Pace = pace
+	case p.Pace == "":
+		p.Pace = "medium"
+	}
+	return p
+}
 
 // Engine: the speech model as the page names it.
 func (p Profile) Engine() string {
@@ -87,10 +104,15 @@ var voices = []struct{ id, name string }{
 }
 
 var builtin = func() []Profile {
-	list := []Profile{{ID: Default, Name: "GPT Live", Provider: OpenAI}}
+	list := []Profile{{ID: Default, Name: "GPT Live: Cedar, bisher", Provider: OpenAI}}
+	for _, v := range []struct{ id, name string }{
+		{"flitz", "Flitz, deutsch"}, {"vesper", "Vesper, britisch"}, {"stone", "Stone, irisch"}, {"meridian", "Meridian, amerikanisch"},
+	} {
+		list = append(list, Profile{ID: "gpt-live-" + v.id, Name: "GPT Live: " + v.name, Provider: OpenAI, Voice: v.id})
+	}
 	for _, v := range voices {
 		list = append(list, Profile{ID: "duplex-" + v.id, Name: "Duplex: " + v.name, Provider: Gemini, Model: DuplexModel,
-			Voice: "de-de-" + v.id, Language: "de-DE", Thinking: "low", Lively: "high"})
+			Voice: "de-de-" + v.id, Language: "de-DE", Thinking: "low", Pace: "high"})
 	}
 	for _, v := range voices {
 		list = append(list, Profile{ID: "live1-" + v.id, Name: "Gemini Live: " + v.name, Provider: Gemini, Model: Live1Model,

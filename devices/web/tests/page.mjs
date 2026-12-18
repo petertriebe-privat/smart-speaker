@@ -140,12 +140,14 @@ await test("voice profile: chosen, kept by the assistant", async () => {
   await t("#voice-toggle").click();
   const engine = t("#engine"), select = t("#voice-name"); await engine.waitFor();
   assert.deepEqual(await engine.locator("option").allTextContents(), ["GPT Live", "Gemini Duplex", "Gemini Live"]);
-  assert(await select.isHidden() && await t("#sample").isHidden());
+  assert(await select.isHidden() && await t("#sample").isVisible());
+  await t("#pace").selectOption("high");
   await engine.selectOption("Gemini Duplex"); await select.waitFor();
   assert.deepEqual(await select.locator("option").allTextContents(), ["<b>Butler</b>", "Concierge"]);
   await select.selectOption("duplex-2");
   await engine.selectOption("Gemini Live");
   assert.equal(await select.inputValue(), "live1-2"); // the same voice
+  await until(() => document.querySelector("#pace").hidden);
   const asked = page.waitForResponse((r) => r.url().endsWith("/voices/de-de-concierge-5.mp3"));
   await t("#sample").click(); assert((await asked).ok());
   await page.waitForTimeout(500); assert.equal(await t("#sample").textContent(), "Anhalten");
@@ -156,6 +158,7 @@ await test("voice profile: chosen, kept by the assistant", async () => {
   await page.reload(); await t(".empty h1, #messages").first().waitFor();
   await t("#voice-toggle").click(); await select.waitFor();
   assert.equal(await select.inputValue(), "duplex");
+  assert.equal(await t("#pace").inputValue(), "high");
   await page.waitForTimeout(800); await shot("9-profile"); await t("#voice-close").click();
 });
 await test("voice: tap, microphone, card, sound, end", async () => {

@@ -280,8 +280,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   changes to the household's setup wait for a click that shows what will happen. What was written goes to the shared memory
   ([devices/web](devices/web/README.md)).
 - Voice profiles *(Echo, Browser)*: GPT Live, Google's Gemini Live 1 or Gemini Live Duplex 1 (it listens while it
-  talks, puts in a "mhm" and interrupts), each with its backend and, for Google's, 21 German voices with samples on the
-  browser's page; chosen there or in Home Assistant, for phone calls on their own, from the next conversation on.
+  talks, puts in a "mhm" and interrupts), each with its backend, several voices (samples on the browser's page) and a pace
+  (how soon it answers or chimes in); chosen there or in Home Assistant, for phone calls on their own, from the next conversation on.
   When Google cannot be reached, GPT Live answers.
 - The Echo's ring as a music display *(Echo)*.
 
