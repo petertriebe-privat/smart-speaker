@@ -45,6 +45,57 @@ The brightness of the ring is a setting, not a lamp: in HA the slider "Ring brig
 
 Principle: the assistant can do everything in parallel. The conversation at the speaker and a phone call are two independent GPT Live sessions (`session`, `phoneSession`). `tell_other_conversation` passes messages between them; `speak` says something over the speaker during a call. Tools run asynchronously; `end_call` ends only the conversation it comes from.
 
+### Voice profiles
+
+A profile (`internal/voiceprofile`) names the speech model, its voice and the backend with the tools. Chosen per
+device: Home Assistant's selects "Sprachprofil" and "Sprachprofil Telefon", the browser's page, `jarvis ctl profile
+[id]` and `jarvis ctl callprofile [id]`; kept in `ha.json`, taken by the next conversation. The default is
+`gpt-live`. Own profiles, or other values for a built-in one, go into `voice_profiles` of `settings.json` or
+`device.json`:
+
+```json
+"voice_profiles": [{"id": "duplex-calm", "name": "Duplex, calm", "provider": "gemini", "model": "gemini-live-duplex-1",
+  "voice": "en-gb-concierge-1", "language": "de-DE", "thinking": "low", "lively": "low", "backend": "gpt-6-luna", "effort": "low"}]
+```
+
+Google's models need `GEMINI_API_KEY`. If they do not answer within 6 s, GPT Live takes the conversation over (what was
+said meanwhile is kept) and the error log says so. Strangers on the phone, callbacks and conferences always get GPT
+Live. Push to talk keeps the Realtime API. Not on the M5 (no echo cancellation, one TLS connection) and not on the Fire
+TV (push to talk only).
+
+**The backend stays ours** with every model (`DELEGATION_MODEL`, the tools, rules and memory):
+
+| Model | How it reaches the backend |
+|---|---|
+| GPT Live | hosted delegation, the tools' calls come to the device |
+| Gemini Live 1 (`live/gemini.go`) | its one function `delegate`, run by the device (`Hooks.Delegate`) |
+| Gemini Live Duplex 1 (`live/duplex.go`) | not at all: the backend listens along (`Hooks.Listen`) |
+
+**Duplex and tools** (measured 2026-12-18, `gemini-live-duplex-1`, v1beta): asked to switch a light, it called the
+declared function in 1 of about 45 conversations and yet said "the light is on". Prompt, name and schema of the function,
+thinking level, voice, language (German, English), room noise, pauses, `interaction.update` and a second sentence made
+no difference; `gemini-live-1` called it in 5 of 5 with the same code. Google's docs warn that tools "may occasionally be
+delayed or skipped". It also takes no text once it runs. Therefore:
+
+- The user's words come as a transcript about 0.5 s behind. After each sentence (0.35 s after a full stop, else 1.3 s) the
+  backend gets the newest part of the conversation and acts, or answers `NONE`. One part at a time; what is said
+  meanwhile comes with the next.
+- The result is spoken into the microphone's stream, for the model only: "Hausmeldung: Licht im Wohnzimmer an." (made by
+  `TTS_MODEL`, streamed, 1.35x). The instructions tell the model about this second voice. Notices, greetings and the
+  hang-up notes take the same way. Their words are taken out of the transcript.
+- The user goes first: when the microphone hears them, a report stops and is told again afterwards. Mixed, the model
+  understood neither: it lost the user's question and made an answer up.
+- A tool that takes longer than 2.5 s gets a report that there is no result yet: left without word for 4 to 10 s, the
+  model made results up in 2 of 8 conversations.
+
+Result with the real session code and a stand-in house (three voices, 45 s each: a light, the weather, the light again
+while it explains a refrigerator): 9 of 9 requests done, none claimed before; done about 2.5 s after the request, told
+about 10 s after it. GPT Live tells it after about 2 to 6 s.
+
+**Comparing:** `go run ./cmd/voicecompare -profiles gpt-live,duplex-concierge,live1-concierge -seconds 45 -out <dir>
+light.wav@1 weather.wav@8` plays the same recordings to several profiles at once and prints who said what when, with the
+tools, and writes a stereo recording of each. The models are the real, paid ones; the house is a stand-in.
+
 ### The phone features and their tools (2026-11-08)
 
 The assistant's number is the landline (SIP at the FritzBox, every Echo registers, the primary

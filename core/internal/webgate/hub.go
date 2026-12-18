@@ -25,6 +25,7 @@ import (
 //
 //	chat   {"op", …}   webchat.Request; person and client are set here
 //	voice  {"line"}    the button: hold 1, hold 0, free, tap, barge, end
+//	profile {"id"}     the voice profile from the next conversation on
 //	approve {"id", "yes"} the click on a question; the person is set here
 //	binary             the microphone, 16 kHz s16le mono
 //
@@ -32,6 +33,8 @@ import (
 //
 //	hello  {"assistant", "core"}      the name; whether the assistant is there
 //	chat   {"event": webchat.Event}
+//	profiles {"profiles": {"list", "chosen"}} the voice profiles to choose from
+//	note   {"note": {"text"}}         something to tell whoever talks
 //	ask    {"ask": approval.Question} something waits for a click; done: it is over
 //	mic    {"on"}                     a conversation wants the microphone
 //	card   {"card"}                   the assistant's state and words
@@ -86,7 +89,8 @@ type hub struct {
 	voice   *client // the page that has the button, microphone and speaker
 	micOn   bool    // the assistant wants the microphone
 	hello   helloLine
-	core    net.Conn // the keys connection, nil without the assistant
+	voices  json.RawMessage // the last "profiles", nil = none yet
+	core    net.Conn        // the keys connection, nil without the assistant
 	streams uint8
 	codes   map[string]chan string // sign-in codes on their way: the result
 
@@ -229,6 +233,16 @@ func (h *hub) coreLine(line string) {
 		h.hello = v
 		h.mu.Unlock()
 		h.all(h.helloMsg())
+	case "profiles":
+		if !json.Valid([]byte(rest)) {
+			return
+		}
+		h.mu.Lock()
+		h.voices = json.RawMessage(rest)
+		h.mu.Unlock()
+		h.all(msg{"t": "profiles", "profiles": json.RawMessage(rest)})
+	case "note":
+		h.toVoice(msg{"t": "note", "note": json.RawMessage(rest)})
 	case "mic":
 		on := rest == "1"
 		h.mu.Lock()
@@ -453,6 +467,12 @@ func (h *hub) serve(ctx context.Context, ws *websocket.Conn, person, session str
 		h.toCore("console 1")
 	}
 	c.send(h.helloMsg())
+	h.mu.Lock()
+	voices := h.voices
+	h.mu.Unlock()
+	if voices != nil {
+		c.send(msg{"t": "profiles", "profiles": voices})
+	}
 
 	ws.SetReadLimit(wsReadLimit)
 	go h.write(ctx, ws, c)
@@ -565,6 +585,11 @@ func (h *hub) page(c *client, data []byte) {
 		}
 		line, _ := json.Marshal(map[string]any{"person": c.person, "id": id, "yes": yes})
 		h.toCore("approve " + string(line))
+	case "profile":
+		var id string
+		if json.Unmarshal(m["id"], &id) == nil && id != "" && !strings.ContainsAny(id, "\r\n") && len(id) < 100 {
+			h.toCore("profile " + id)
+		}
 	case "voice":
 		var line string
 		json.Unmarshal(m["line"], &line)

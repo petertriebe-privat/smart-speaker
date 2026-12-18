@@ -125,7 +125,7 @@ func (s *Session) quickCommand(now time.Time) bool {
 	s.quickChecked = true
 	s.mu.Unlock()
 	log.Printf("[Quick] %q done on the device, conversation ended", text)
-	s.out().Flush() // whatever GPT Live began to say about it
+	s.silenceOutput() // whatever GPT Live began to say about it
 	s.Close()
 	return true
 }
@@ -162,10 +162,18 @@ func (s *Session) nudgeIfClaimed(now time.Time) {
 		s.mu.Unlock()
 		return
 	}
+	if g := s.duplex(); g != nil && g.attentive() {
+		s.mu.Unlock()
+		return // the backend is still at what the user said
+	}
 	s.nudgedTurn = true
 	user, delegated := s.turnUser.String(), s.delegatedTurn
 	s.mu.Unlock()
 	if s.out().Speaking(echoTail) {
+		return
+	}
+	if g := s.duplex(); g != nil {
+		g.remind()
 		return
 	}
 	log.Printf("[Nudge] announced, nothing done (delegated %v): %.120q", delegated, said)
@@ -299,6 +307,8 @@ func (s *Session) greetIfSilent(now time.Time) {
 		s.Commentary(prompts.Text("LIVE_PHONE_GREETING"))
 	case req.Reason != "":
 		s.Commentary(prompts.Text("LIVE_SPEAKER_GREETING"))
+	case s.duplex() != nil:
+		s.duplex().report("Der Nutzer ist da, sagt aber noch nichts. Begrüße ihn kurz.")
 	default:
 		s.Commentary(prompts.Text("LIVE_GREETING"))
 	}
@@ -322,6 +332,9 @@ func (s *Session) deliverNotices(now time.Time) {
 	}
 	silent := !s.out().Speaking(0) && !s.working && s.greetAt.IsZero()
 	quiet := silent && now.Sub(s.lastActivity) > noticeQuiet && s.words.LastSpeaker() != transcript.User
+	if g := s.duplex(); g != nil && g.attentive() {
+		quiet = false
+	}
 	send := quiet || (urgent && silent) || now.Sub(oldest) > noticeMaxWait
 	s.mu.Unlock()
 	if send {
@@ -347,6 +360,10 @@ func (s *Session) sendNotices() {
 	}
 	list := strings.Join(items, "\n")
 	log.Printf("[Notice] %s", list)
+	if g := s.duplex(); g != nil { // spoken to the model: without the instructions around it
+		g.report("Neuigkeiten für den Nutzer: " + strings.Join(items, " "))
+		return
+	}
 	s.Commentary(strings.ReplaceAll(prompts.Text("LIVE_NOTICE"), "{items}", list))
 }
 
@@ -366,7 +383,11 @@ func (s *Session) offerAgenda() bool {
 		return false
 	}
 	log.Printf("[Agenda] before hanging up: %s", items)
-	s.Commentary(strings.ReplaceAll(prompts.Text("LIVE_CLOSING_NOTICE"), "{items}", items))
+	if g := s.duplex(); g != nil {
+		g.report("Das Gespräch endet gleich. Noch nicht erwähnt, nur falls es jetzt wichtig ist: " + items)
+	} else {
+		s.Commentary(strings.ReplaceAll(prompts.Text("LIVE_CLOSING_NOTICE"), "{items}", items))
+	}
 	s.mu.Lock()
 	s.lastActivity = time.Now()
 	s.mu.Unlock()
@@ -394,6 +415,10 @@ func (s *Session) insist(now time.Time) {
 	attempt := s.attempts + 1
 	s.mu.Unlock()
 	log.Printf("[Speaker] no answer, attempt %d", attempt)
+	if g := s.duplex(); g != nil {
+		g.report("Der Nutzer hat noch nicht geantwortet. Sprich ihn noch einmal an, etwas eindringlicher.")
+		return
+	}
 	s.Commentary(strings.ReplaceAll(prompts.Text("LIVE_SPEAKER_AGAIN"), "{n}", fmt.Sprint(attempt)))
 }
 
@@ -412,6 +437,9 @@ func (s *Session) hangUpWhenQuiet(now time.Time) {
 		return
 	}
 	busy := speaking || (s.working && now.Sub(s.workingSince) < thinkingTimeout)
+	if g := s.duplex(); g != nil && g.attentive() {
+		busy = true
+	}
 	userLast := s.words.LastSpeaker() == transcript.User
 	quietFor := now.Sub(s.lastActivity)
 	pending := len(s.notices) > 0
@@ -446,7 +474,7 @@ func (s *Session) hangUpWhenQuiet(now time.Time) {
 	}
 	stamp := s.lastActivity
 	// Realtime (push to talk): the user's key decides, silence is free: no end check.
-	if !s.realtime() && !working && !speaking && !userLast && quietFor > endCheckQuiet && s.checks < 2 &&
+	if !s.realtime() && !working && !busy && !userLast && quietFor > endCheckQuiet && s.checks < 2 &&
 		(s.checks == 0 || now.Sub(s.checkedAt) > endCheckQuiet+3*time.Second) {
 		s.checked, s.checkedAt = stamp, now
 		s.checks++

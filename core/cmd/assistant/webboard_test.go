@@ -8,6 +8,7 @@ import (
 	"echo-assistant/internal/people"
 	"echo-assistant/internal/store"
 	"echo-assistant/internal/tools"
+	"echo-assistant/internal/voiceprofile"
 	"echo-assistant/internal/webchat"
 )
 
@@ -56,6 +57,25 @@ func TestWebKey(t *testing.T) {
 	d.webGone()
 	if d.web.open() || d.web.talking() != "" {
 		t.Error("the gateway is gone, the person is still there")
+	}
+}
+
+func TestSetProfile(t *testing.T) {
+	dir := t.TempDir()
+	d := &device{cfg: &config.Config{Settings: config.Settings{StateDir: dir}},
+		session:      live.New(live.Options{}, live.Hooks{}, &tools.Registry{}, nil, nil),
+		phoneSession: live.New(live.Options{}, live.Hooks{}, &tools.Registry{}, nil, nil)}
+	if id := d.voiceProfile().ID; id != voiceprofile.Default {
+		t.Errorf("nothing chosen: %s", id)
+	}
+	d.webKey("profile duplex-tutor")
+	d.webKey("profile unknown")
+	d.setProfile(true, "Gemini Live: Berater (deutsch)") // Home Assistant sends the name
+	if v, c := d.voiceProfile().ID, d.callProfile().ID; v != "duplex-tutor" || c != "live1-advisor" {
+		t.Errorf("speaker %s, phone %s", v, c)
+	}
+	if v := config.LoadHA(dir); v.VoiceProfile != "duplex-tutor" || v.CallProfile != "live1-advisor" {
+		t.Errorf("kept: %+v", v)
 	}
 }
 

@@ -60,19 +60,24 @@ func (s *Session) rtStart(req Request) {
 				"voice":  prompts.TextOr("REALTIME_VOICE", "cedar"),
 			},
 		},
-		"tools": []any{map[string]any{
-			"type": "function", "name": "delegate",
-			"description": "Hands a task to the assistant's backend, which has every tool (home, music, TV and screen, " +
-				"calendar, mail, messages, people, memory, weather, maps, web search, timers). The result comes " +
-				"back as text.",
-			"parameters": map[string]any{"type": "object", "additionalProperties": false,
-				"properties": map[string]any{"task": map[string]any{"type": "string",
-					"description": "the complete task in German"}},
-				"required": []string{"task"}},
-		}},
+		"tools":       []any{delegateTool()},
 		"tool_choice": "auto",
 	}
 	s.sendRT(map[string]any{"type": "session.update", "session": session})
+}
+
+// delegateTool: the one function of a model whose backend runs here (Realtime, gemini-live-1).
+func delegateTool() map[string]any {
+	return map[string]any{
+		"type": "function", "name": "delegate",
+		"description": "Hands a task to the assistant's backend, which has every tool (home, music, TV and screen, " +
+			"calendar, mail, messages, people, memory, weather, maps, web search, timers). The result comes " +
+			"back as text.",
+		"parameters": map[string]any{"type": "object", "additionalProperties": false,
+			"properties": map[string]any{"task": map[string]any{"type": "string",
+				"description": "the complete task in German"}},
+			"required": []string{"task"}},
+	}
 }
 
 // sendRT sends a Realtime event as it is (send would translate it).
@@ -307,32 +312,47 @@ func (s *Session) rtDelegate(callID, arguments string) {
 		Task string `json:"task"`
 	}
 	json.Unmarshal([]byte(arguments), &args)
+	done := make(chan struct{})
+	go s.rtFiller(done)
+	s.runDelegate(args.Task, func(out string) {
+		close(done)
+		item := map[string]any{"type": "function_call_output", "call_id": callID, "output": out}
+		if callID == "" { // the call came as text: the result as a note
+			item = map[string]any{"type": "message", "role": "system", "content": []any{map[string]any{
+				"type": "input_text", "text": "The backend's result (delegate), to be spoken now:\n" + out}}}
+		}
+		s.sendRT(map[string]any{"type": "conversation.item.create", "item": item})
+		s.rtWaitIdle() // the filler may still be running: one response at a time
+		s.sendRT(map[string]any{"type": "response.create", "response": map[string]any{"tool_choice": "none"}})
+	})
+}
+
+// runDelegate runs the backend for the model's task and hands the result to answer, unless the
+// session has ended meanwhile.
+func (s *Session) runDelegate(task string, answer func(out string)) {
 	s.onEvent([]byte(`{"type":"session.delegation.created","delegation":{"target":"backend"}}`))
 	req := s.Request()
 	s.mu.Lock()
-	conn := s.conn
+	session := s.sessionSince // a resumed connection is the same session (gemini.go)
 	s.mu.Unlock()
-	done := make(chan struct{})
-	go s.rtFiller(done)
 	go func() {
-		defer close(done)
 		started := time.Now()
 		out := "Error: no backend"
 		if s.hooks.Delegate != nil {
 			s.mu.Lock()
 			thread := s.rtThread
 			s.mu.Unlock()
-			out = s.hooks.Delegate(req, args.Task, &thread)
+			out = s.hooks.Delegate(req, task, &thread)
 			s.mu.Lock()
 			s.rtThread = thread
 			s.mu.Unlock()
 		}
-		log.Printf("[Delegation] %.80q: %.1f s, %d chars", args.Task, time.Since(started).Seconds(), len(out))
+		log.Printf("[Delegation] %.80q: %.1f s, %d chars", task, time.Since(started).Seconds(), len(out))
 		if strings.HasPrefix(out, "Error") { // 30.10.2026: three failed in a DNS outage, unlogged
 			log.Printf("[Delegation] %.300s", out)
 		}
 		s.mu.Lock()
-		same := s.conn == conn
+		same := s.sessionSince.Equal(session) && s.state != Idle
 		if same {
 			s.lastActivity = time.Now()
 			s.working = false // set by session.delegation.created
@@ -344,14 +364,7 @@ func (s *Session) rtDelegate(callID, arguments string) {
 			log.Printf("[Delegation] its session has ended: result dropped")
 			return
 		}
-		item := map[string]any{"type": "function_call_output", "call_id": callID, "output": out}
-		if callID == "" { // the call came as text: the result as a note
-			item = map[string]any{"type": "message", "role": "system", "content": []any{map[string]any{
-				"type": "input_text", "text": "The backend's result (delegate), to be spoken now:\n" + out}}}
-		}
-		s.sendRT(map[string]any{"type": "conversation.item.create", "item": item})
-		s.rtWaitIdle() // the filler may still be running: one response at a time
-		s.sendRT(map[string]any{"type": "response.create", "response": map[string]any{"tool_choice": "none"}})
+		answer(out)
 	}()
 }
 

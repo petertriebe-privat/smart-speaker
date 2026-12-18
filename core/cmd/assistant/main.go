@@ -46,6 +46,7 @@ import (
 	"echo-assistant/internal/store"
 	"echo-assistant/internal/timers"
 	"echo-assistant/internal/tools"
+	"echo-assistant/internal/voiceprofile"
 	"echo-assistant/internal/wakeword"
 )
 
@@ -117,6 +118,8 @@ type device struct {
 	pttLast        time.Time    // its last sample with sound
 	pttButton      bool         // this press was the action button (no conversation was open)
 	realtimeChoice atomic.Value // the Fire TV's voice model chosen in HA (tvboard.go)
+	profileChoice  atomic.Value // string: the voice profile's id (voiceprofile.go)
+	callChoice     atomic.Value // string: the same for phone calls
 	tvTurn         tvTurns      // the Fire TV's voice turns: speech to text, backend, text to speech (tvturn.go)
 	screenLive     screenLive   // state and words to the TV in this room (screenlive.go)
 	ringLevel      atomic.Int32 // the ring's brightness 1..255 (never off: hacontrols.go ringFromHA)
@@ -225,6 +228,8 @@ func main() {
 			OnState:      func(st live.State) { d.onSessionState(label, st); d.screenState(label, st) },
 			OnWords:      func(user bool, line string) { d.screenWords(label, user, line) }, // the TV (screenlive.go)
 			Delegate:     d.delegate,                                                        // a Realtime session's backend (tvboard.go)
+			Listen:       d.listenAlong,                                                     // a Duplex session's backend (voiceprofile.go)
+			OnProfile:    func(p voiceprofile.Profile, err error) { d.profileRuns(label, p, err) },
 			OnEnd:        d.onSessionEnd,
 			OnOver: func(e live.Ended) {
 				if label == "speaker" && !e.Request.Phone && e.Request.Reason == "" {
@@ -265,11 +270,13 @@ func main() {
 		}
 		return h
 	}
-	apiKey := cfg.Secrets.String("OPENAI_API_KEY")
+	apiKey, geminiKey := cfg.Secrets.String("OPENAI_API_KEY"), cfg.Secrets.String("GEMINI_API_KEY")
+	d.profileChoice.Store(cfg.Settings.VoiceProfile)
+	d.callChoice.Store(cfg.Settings.CallProfile)
 	d.session = live.New(live.Options{APIKey: apiKey, EchoGate: cfg.Settings.EchoGate, Label: "speaker", Room: cfg.Settings.Room,
-		Realtime: liveRealtime(cfg.Settings.RealtimeModel)},
+		Realtime: liveRealtime(cfg.Settings.RealtimeModel), Profile: d.voiceProfile(), GeminiKey: geminiKey},
 		hooks("speaker"), d.registry, d.speaker, d.mic)
-	d.phoneSession = live.New(live.Options{APIKey: apiKey, Label: "phone"}, hooks("phone"), d.registry, d.speaker, nil)
+	d.phoneSession = live.New(live.Options{APIKey: apiKey, Label: "phone", Profile: d.callProfile(), GeminiKey: geminiKey}, hooks("phone"), d.registry, d.speaker, nil)
 	d.registry.Add(live.EndCallTool())
 	d.addLiveTools()
 	d.setupTimers()
@@ -844,6 +851,8 @@ func (d *device) command(line string) string {
 		return d.initiativeCommand(arg)
 	case "errors":
 		return strings.ReplaceAll(strings.TrimSpace(errorlog.Read()), "\n", "\\n")
+	case "profile", "callprofile":
+		return d.profileCommand(cmd == "callprofile", arg)
 	case "gate":
 		d.session.SetEchoGate(arg == "on")
 		return fmt.Sprintf("echo gate %v", d.session.EchoGate())

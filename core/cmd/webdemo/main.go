@@ -98,6 +98,12 @@ func main() {
 	go s.Run(context.Background())
 	say("hello", map[string]string{"person": "anna", "name": "Anna", "assistant": "Jarvis"})
 
+	profiles := func(chosen string) {
+		say("profiles", map[string]any{"chosen": chosen, "list": []map[string]string{
+			{"id": "gpt-live", "name": "GPT Live"}, {"id": "duplex", "name": "Duplex: <b>Concierge</b>"}}})
+	}
+	profiles("gpt-live")
+
 	var heard atomic.Int64
 	go func() {
 		buf := make([]byte, 640)
@@ -129,6 +135,8 @@ func main() {
 					approvals.Repeat(r.Person)
 				}
 			}
+		case "profile":
+			profiles(rest)
 		case "approve":
 			var a struct {
 				Person, ID string

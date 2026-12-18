@@ -129,6 +129,8 @@ func (d *device) setupHADevice() {
 	ha.Retired = append(ha.Retired, retired...)
 	if board.FireTV {
 		ha.Entities = append(ha.Entities, d.realtimeEntity()) // GPT Live or Realtime (tvboard.go)
+	} else {
+		ha.Entities = append(ha.Entities, d.profileEntities()...) // voiceprofile.go
 	}
 	if err := ha.Start(url, sec.String("MQTT_USER"), sec.String("MQTT_PASSWORD")); err != nil {
 		errorlog.Add("HA device: %v", err)

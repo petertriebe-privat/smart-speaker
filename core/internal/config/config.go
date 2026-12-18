@@ -4,6 +4,7 @@ package config
 
 import (
 	"echo-assistant/internal/prompts"
+	"echo-assistant/internal/voiceprofile"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -64,6 +65,12 @@ type Settings struct {
 	// TV: PTTModel by default, or another of RealtimeModels); SpeechToText = speech to text and
 	// back; "" = GPT Live. HA's select can change it.
 	RealtimeModel string `json:"realtime_model"`
+	// VoiceProfile and CallProfile: the speech model, voice and backend of the conversations at the
+	// speaker and on the phone, the id of one of the profiles ("" = GPT Live). VoiceProfiles: more
+	// of them, or other values for a built-in one (internal/voiceprofile).
+	VoiceProfile  string                 `json:"voice_profile"`
+	CallProfile   string                 `json:"call_profile"`
+	VoiceProfiles []voiceprofile.Profile `json:"voice_profiles"`
 	// FireTVAlexa: on the Fire TV keep Alexa's voice app (the remote's key opens Alexa); false =
 	// The assistant switches it off at every start, Fire OS switches it on again after a restart
 	// (cmd/assistant/tvkeep.go).
@@ -135,6 +142,8 @@ type HAValues struct {
 	Night           *bool   `json:"night,omitempty"`
 	NightVolume     int     `json:"night_volume,omitempty"`
 	RealtimeModel   *string `json:"realtime_model,omitempty"` // "" = GPT Live (the Fire TV's select)
+	VoiceProfile    string  `json:"voice_profile,omitempty"`
+	CallProfile     string  `json:"call_profile,omitempty"`
 }
 
 // LoadHA reads ha.json (empty values when there is none).

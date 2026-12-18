@@ -136,6 +136,16 @@ await test("rename, second page follows, delete", async () => {
   await other.locator("#chats button", { hasText: "Bilder" }).waitFor({ state: "detached" });
   await other.close();
 });
+await test("voice profile: chosen, kept by the assistant", async () => {
+  await t("#voice-toggle").click();
+  const select = t("#profile select"); await select.waitFor();
+  assert.deepEqual(await select.locator("option").allTextContents(), ["GPT Live", "Duplex: <b>Concierge</b>"]);
+  await select.selectOption("duplex"); await page.waitForTimeout(300);
+  await page.reload(); await t(".empty h1, #messages").first().waitFor();
+  await t("#voice-toggle").click(); await select.waitFor();
+  assert.equal(await select.inputValue(), "duplex");
+  await page.waitForTimeout(800); await shot("9-profile"); await t("#voice-close").click();
+});
 await test("voice: tap, microphone, card, sound, end", async () => {
   await t("#voice-toggle").click();
   const f = page.frameLocator("#hud iframe");

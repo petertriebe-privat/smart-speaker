@@ -137,6 +137,8 @@ function receive(m) {
       break;
     case "chat": chatEvent(m.event); break;
     case "ask": approval(m.ask); break;
+    case "profiles": showProfiles(m.profiles); break;
+    case "note": $("voice-note").textContent = m.note.text; $("voice-note").hidden = false; break;
     case "mic": voice.setMic(m.on); break;
     case "card": voice.card(m.card); break;
     case "show":
@@ -604,6 +606,13 @@ function showVoice(on) {
   if (on) voice.show();
   else voice.hide();
 }
+// The speech model and voice: the next conversation takes the choice.
+function showProfiles({ list, chosen }) {
+  const select = $("profile").querySelector("select");
+  select.replaceChildren(...list.map((p) => new Option(p.name, p.id, false, p.id === chosen)));
+  $("profile").hidden = list.length < 2;
+}
+$("profile").addEventListener("change", (e) => send({ t: "profile", id: e.target.value }));
 $("voice-toggle").addEventListener("click", () => showVoice(!voice.open));
 $("voice-close").addEventListener("click", () => { showVoice(false); $("voice-toggle").focus(); });
 

@@ -541,6 +541,25 @@ func TestApproval(t *testing.T) {
 	}
 }
 
+func TestProfiles(t *testing.T) {
+	s := newSite(t)
+	b := s.browser()
+	b.enrol(t)
+	p := b.open(t)
+	s.core.want(t, "console 1")
+	fmt.Fprintln(s.core.keys, `profiles {"chosen":"a","list":[]}`)
+	p.want(t, "profiles")
+	later := b.open(t) // a page that opens afterwards gets them too
+	if m := later.want(t, "profiles")["profiles"].(map[string]any); m["chosen"] != "a" {
+		t.Errorf("got %v", m)
+	}
+	p.send(t, websocket.MessageText, `{"t":"profile","id":"b\nend"}`) // not a line of its own
+	p.send(t, websocket.MessageText, `{"t":"profile","id":"b"}`)
+	if line := s.core.want(t, "profile "); strings.TrimSpace(strings.TrimPrefix(line, "profile ")) != "b" {
+		t.Errorf("line %q", line)
+	}
+}
+
 func TestForeignSocket(t *testing.T) {
 	s := newSite(t)
 	b := s.browser()

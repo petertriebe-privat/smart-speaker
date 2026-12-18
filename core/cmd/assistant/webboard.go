@@ -24,10 +24,13 @@ import (
 //	                           passkey); without one the button does nothing
 //	               "end"       the conversation ends, if one runs (the page was closed)
 //	               "console 1" a page is open, "console 0" none is: whether show_on_screen works
+//	               "profile <id>" the voice profile from the next conversation on
 //	               "chat {…}"  a request of the written chat (webchat.Request)
 //	               "code {…}"  {"id", "code", "device"}: send the owner this sign-in code
 //	               "approve {…}" {"person", "id", "yes"}: the click on a question
 //	The assistant -> gateway  "hello {…}"     {"person", "name", "assistant"}: the owner, the assistant's name
+//	               "profiles {…}" the voice profiles and the chosen one (voiceprofile.go)
+//	               "note {…}"  {"text"}: something to tell whoever talks
 //	               "chat {…}"  webchat.Event
 //	               "show {…}"  a card of show_on_screen, "show null" clears it
 //	               "ask {…}"   approval.Question: something waits for the person's click
@@ -161,6 +164,7 @@ func webSend(kind string, v any) {
 func (d *device) webConnected() {
 	admin := d.svc.people.Admin()
 	webSend("hello", map[string]string{"person": admin, "name": d.svc.people.Name(admin), "assistant": prompts.Name()})
+	d.webProfiles()
 }
 
 func (d *device) webGone() {
@@ -210,6 +214,8 @@ func (d *device) webKey(line string) bool {
 		d.web.mu.Unlock()
 	case "end":
 		d.webEnd()
+	case "profile":
+		d.setProfile(false, rest)
 	case "console":
 		on := rest == "1"
 		d.web.mu.Lock()

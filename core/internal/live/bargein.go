@@ -22,7 +22,7 @@ func (s *Session) BargeIn() {
 	}
 	log.Print("[Barge-in] the user speaks over the assistant")
 	s.bargeUntil.Store(time.Now().Add(bargeQuiet).UnixMilli())
-	s.out().Flush()
+	s.silenceOutput()
 }
 
 // barging: The assistant was interrupted a moment ago.
