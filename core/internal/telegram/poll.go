@@ -59,6 +59,18 @@ type message struct {
 		FileID   string `json:"file_id"`
 		Duration int    `json:"duration"`
 	} `json:"voice"`
+	// Reply: the message this one answers; Quote: the part of it the sender marked.
+	Reply *struct {
+		From struct {
+			IsBot bool `json:"is_bot"`
+		} `json:"from"`
+		Date    int64  `json:"date"`
+		Text    string `json:"text"`
+		Caption string `json:"caption"`
+	} `json:"reply_to_message"`
+	Quote *struct {
+		Text string `json:"text"`
+	} `json:"quote"`
 	Photo    []photoSize `json:"photo"`
 	Document *struct {
 		FileID   string `json:"file_id"`
@@ -78,6 +90,21 @@ func parseUpdates(result json.RawMessage) ([]update, error) {
 	var updates []update
 	err := json.Unmarshal(result, &updates)
 	return updates, err
+}
+
+// quoted: the note about the message m answers, "" if it answers none.
+func (m *message) quoted() string {
+	if m.Reply == nil {
+		return ""
+	}
+	text := m.Reply.Text
+	if text == "" {
+		text = m.Reply.Caption
+	}
+	if m.Quote != nil && m.Quote.Text != "" && m.Quote.Text != text {
+		text += "\n(marked: " + m.Quote.Text + ")"
+	}
+	return chatcore.Quoted(text, m.Reply.From.IsBot, time.Unix(m.Reply.Date, 0))
 }
 
 func (b *Bot) loadOffset() {
@@ -404,13 +431,13 @@ func (b *Bot) handle(ctx context.Context, u update) {
 		b.reply(ctx, from, escape("Fehler: "+err.Error()))
 		return
 	}
-	b.converse(ctx, person, from, text, voice, image, file)
+	b.converse(ctx, person, from, text, m.quoted(), voice, image, file)
 }
 
 // converse is chat() of the M5: a message of a person of the household. text is typed,
 // transcribed or a photo's caption; voice: it came as a voice note (the answer comes as one,
-// too); image: a photo as data URL.
-func (b *Bot) converse(ctx context.Context, person string, account int64, text string, voice bool, image string, file *chatcore.Attachment) {
+// too); image: a photo as data URL; quoted: the note about the message it answers.
+func (b *Bot) converse(ctx context.Context, person string, account int64, text, quoted string, voice bool, image string, file *chatcore.Attachment) {
 	chat := b.chats.Of(person)
 	b.chats.Start(chat)
 	tag := ""
@@ -432,6 +459,8 @@ func (b *Bot) converse(ctx context.Context, person string, account int64, text s
 			"add_person or update_person:\n" + b.strangers + ")\n\n" + task
 		b.strangers = ""
 	}
+	own, seen := b.chats.Unseen(chat)
+	task = own + quoted + task
 	answer := "Error: the chat is not connected"
 	if b.Chat != nil {
 		answer = b.Chat(chatcore.Request{Ctx: ctx, Channel: "Telegram", Person: person, Task: task, Text: text,
@@ -446,6 +475,9 @@ func (b *Bot) converse(ctx context.Context, person string, account int64, text s
 		if audioErr != nil {
 			logf("%v", audioErr)
 		}
+	}
+	if !failed {
+		seen()
 	}
 	b.chats.Record(chat, chatcore.How("Telegram", voice, image, file), text, answer)
 	// Voice: what the assistant understood first, so a misheard word shows.

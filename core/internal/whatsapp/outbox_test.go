@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"echo-assistant/internal/chatcore"
 	"echo-assistant/internal/config"
 	"echo-assistant/internal/netx"
 	"echo-assistant/internal/people"
@@ -53,7 +54,7 @@ func TestOutsideWindow(t *testing.T) {
 	defer srv.Close()
 	reg := people.New(config.Secrets{"OWNER_NAME": "Admin", "PHONE_OWNER": "01711234567"})
 	s := &Service{accessToken: "A", phoneNumberID: "PNID", graphBase: srv.URL, client: netx.Client(0), reg: reg,
-		relayHost: "r", relayToken: "t"}
+		relayHost: "r", relayToken: "t", chats: &chatcore.Manager{Label: "WhatsApp", File: "whatsapp_chat.json"}}
 
 	// Never wrote: a short text goes whole in the template, nothing waits.
 	if got := s.Send("Paket ist da", ""); got != "sent" || len(sent) != 1 || sent[0]["type"] != "template" {
