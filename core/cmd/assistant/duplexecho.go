@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"path/filepath"
 	"time"
 
 	"echo-assistant/internal/audio"
@@ -9,6 +10,9 @@ import (
 	"echo-assistant/internal/errorlog"
 	"echo-assistant/internal/live"
 )
+
+// roomFile (in state_dir): what our echo cancellation has learned about this device's room.
+const roomFile = "echo-room.bin"
 
 // duplexEcho: a Duplex conversation runs at the Echo Gen 1 (or another model's: on = false).
 // Duplex answers the little of its own voice that the DSP leaves in the microphone, so the echo
@@ -34,7 +38,8 @@ func (d *device) duplexEcho(on bool) {
 			return
 		}
 	}
-	err := d.mic.StartEchoCancel(func() bool { return d.speaker.Speaking(300 * time.Millisecond) })
+	err := d.mic.StartEchoCancel(func() bool { return d.speaker.Speaking(300 * time.Millisecond) },
+		filepath.Join(d.cfg.Settings.StateDir, roomFile))
 	if err != nil {
 		errorlog.Add("Echo cancellation: %v", err)
 		return
