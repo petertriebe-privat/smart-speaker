@@ -72,9 +72,28 @@ bytes of the conversation, waits up to 3 s for the old one's sentence and takes 
 Measured with the real models, Duplex to GPT Live: 1.8 and 4.4 s after the tool, and the new one knew what had been said
 before. Not with push to talk (Fire TV, phone app), with strangers and in conferences.
 
-**Character with Google's models.** On the same call it was a friendly service assistant rather than the persona. Google's
-wording for a lively Duplex asked for a "collaborative partner" with "encouragement" after the persona: that is out, and
-a reminder of the personality now stands last in the instructions (`characterNote`).
+`own_voice` reaches the other speakers too (`cmd/assistant/ownvoice.go`, peer call `/voice`; a device that gets it from another does not pass it on): `room` is a room or "all"
+(every speaker and the phone calls), with the pace as well. Each device keeps the change itself, as if it were made in
+Home Assistant, whose selects "Sprachprofil", "Sprachprofil Telefon" and "Sprachtempo" show it. The voice for phone
+calls is always set on every speaker that is on: the primary takes the calls, another one when it is off. The apps and the browser
+pass such a wish to the primary; the apps' own voice (push to talk) stays. A speaker that is switched off misses it.
+
+**One prompt for every model.** GPT Live, Gemini Live 1 and Duplex get the same instructions (persona, role, abilities,
+rules, notes: `assistant.LiveInstructions`). What a model needs on top stands after them and is kept to a few lines: its
+voice, how it delegates (`duplexNote`, `geminiDelegateNote`), the pace's two headings if one is chosen, and the greeting
+for Duplex. Found on three phone calls on 2026-12-19, when there was much more of it:
+
+- "You have no tools, the house computer does it" made the assistant say "no, I cannot change it. Yes, I can".
+- Google's texts for a lively Duplex ("collaborative partner", "encouragement") and later a reminder to stay in character
+  made it a service assistant. With the short version both models answered as GPT Live does ("Das Arbeitszimmer, um diese
+  Uhrzeit. Ein ausgezeichneter Moment für Produktivität. Oder für Schlaf, aber das entscheide ich ja nicht."), and all
+  requests of the test conversations (light, weather, another voice) were still done.
+- Its memory of the first call said that the voice was "not verified": the voice in the instructions counts more than notes.
+- A list cut after its first sentence was taken for the whole list: the report now says that it is not all. "It takes a
+  while" was told after the result it stood for: void once the backend is done. "Take the professor" failed as there are
+  two: now the first one, and the tool names the other.
+
+Compare with `voicecompare -notes <file>`, which gives the models such notes.
 
 **The backend stays ours** with every model (`DELEGATION_MODEL`, the tools, rules and memory):
 
@@ -118,8 +137,7 @@ about 10 s after it. GPT Live tells it after about 2 to 6 s.
 
 **Pace** ("low", "medium", "high"; the page's third choice, Home Assistant's select "Sprachtempo", `jarvis ctl pace`, kept whatever the voice; not for phone
 calls): GPT Live from 1.2 on gets it as `speech_eagerness`, how soon it answers in a pause. Duplex gets it as Google's
-instructions for how often it puts in a "mhm" and interrupts ("medium": none, the model's own way; "high" is its
-default here). Gemini Live 1 has nothing like it.
+two headings for how often it puts in a "mhm" and interrupts ("medium", its default: none, the model's own way). Gemini Live 1 has nothing like it.
 
 **Voices.** GPT Live: `cedar` (as before), `flitz` (German), `vesper` (British), `stone` (Irish), `meridian` (North
 American); OpenAI's docs list 40. For Google's models 21 of its 87 German presets, for both models; the British ones speak German with a heavy accent and are

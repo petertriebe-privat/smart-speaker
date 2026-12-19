@@ -41,6 +41,7 @@ var (
 	profiles = flag.String("profiles", "gpt-live,duplex-concierge-7,live1-concierge-7", "ids, comma separated")
 	seconds  = flag.Int("seconds", 30, "length of the conversation")
 	out      = flag.String("out", "", "directory for the recordings")
+	notes    = flag.String("notes", "", "a file with the household's notes for the instructions")
 	slow     = flag.Duration("slow", 300*time.Millisecond, "how long the stand-in house takes for a tool")
 )
 
@@ -52,6 +53,13 @@ func main() {
 	}
 	openai.APIKey = secret("OPENAI_API_KEY")
 	netx.TimeSynced = true
+	if *notes != "" {
+		data, err := os.ReadFile(*notes)
+		if err != nil {
+			log.Fatal(err)
+		}
+		assistant.Notes = func(bool, string) string { return string(data) }
+	}
 	if os.Getenv("VERBOSE") == "" {
 		log.SetOutput(discard{})
 	}
@@ -151,10 +159,14 @@ func talk(p voiceprofile.Profile, user []int16) string {
 	registry.Add(live.EndCallTool())
 	var session *live.Session
 	registry.Add(tools.Tool{Name: "own_voice", Channels: tools.Voice,
-		Description: "The assistant's own voice and speech model (GPT Live, Gemini Live, Gemini Duplex): changes it.",
-		Parameters:  `{"type":"object","additionalProperties":false,"properties":{"voice":{"type":"string"}},"required":["voice"]}`,
+		Description: voiceprofile.ToolDescription(),
+		Parameters:  `{"type":"object","additionalProperties":false,"properties":{"voice":{"type":"string"}},"required":[]}`,
 		Run: func(args map[string]any, _ tools.Context) string {
 			wanted, _ := args["voice"].(string)
+			if wanted == "" {
+				at("TOOL own_voice asked")
+				return "Now " + session.Profile().Name + ". All: " + voiceprofile.Names()
+			}
 			q, _, ok := voiceprofile.Match(voiceprofile.List(nil), wanted, p)
 			ok = ok && session.Switch(q)
 			at("TOOL own_voice %q -> %s %v", wanted, q.ID, ok)

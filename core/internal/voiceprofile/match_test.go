@@ -15,9 +15,12 @@ func TestMatch(t *testing.T) {
 		{"duplex-csagent-5", "Gemini Live", "live1-csagent-5"},   // the same voice
 		{"duplex-csagent-5", "GPT Live", "gpt-live"},             //
 		{"duplex-csagent-5", "GPT Live Stone", "gpt-live-stone"}, //
-		{"gpt-live", "Älterer Herr", ""},                         // from two speech models
-		{"duplex-csagent-5", "Frau", ""},                         // several
-		{"duplex-csagent-5", "Opernsänger", ""},                  //
+		{"gpt-live", "Älterer Herr", "duplex-csagent-5"},         // from two speech models
+		{"duplex-csagent-5", "Frau", "duplex-assistant-4"},
+		{"live1-csagent-5", "Professor", "live1-tutor-6"},
+		{"live1-csagent-5", "Butler (Gemini Live)", "live1-concierge-7"},
+		{"duplex-csagent-5", "ruhig", ""},       // several
+		{"duplex-csagent-5", "Opernsänger", ""}, //
 		{"duplex-csagent-5", "Gemini Live: Techniker, gelassen", "live1-techagent-3"},
 	} {
 		p, fits, ok := Match(list, c.words, now(c.now))

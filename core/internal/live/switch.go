@@ -29,30 +29,20 @@ func (s *Session) voiceNote(p voiceprofile.Profile, req Request) string {
 	if req.Stranger {
 		return ""
 	}
-	text := "\n\n# Your voice\n- You are speaking with the speech model " + p.Engine()
+	text := "\n\n# Your voice\n- Now: " + p.Engine()
 	if name := p.VoiceName(); name != "" {
 		text += ", voice „" + name + "“"
 	}
-	text += ". Name both when you are asked. Beyond that you know nothing about your voice or technology: never claim that it is fixed, the standard one or " +
-		"unchanged. The user set it up and hears it, you do not: when they say something about it, they are right.\n"
+	text += ". This is certain, whatever notes or earlier conversations say.\n"
 	if s.opts.Voices {
-		text += "- Your voice can be changed, also in the middle of this conversation and on the phone („nimm eine andere " +
-			"Stimme“, „wechsle zu GPT Live“, „welche Stimmen hast du?“): that is a task for the backend like any other.\n"
+		text += "- You can change it, also during the conversation; delegate that like any task. The voices: " + voiceprofile.Names() + ".\n"
 	}
 	return text
 }
 
-// characterNote stands last for Google's models: the personality is at the start of a long prompt, and
-// they fell back into a friendly service voice, above all in small talk and when contradicted.
-const characterNote = "\n\n# Stay in character\nYour personality at the very top holds in EVERY sentence, whatever your " +
-	"voice: its wit, its opinions, its manner and form of address, at the humour level given there. Small talk, short " +
-	"remarks in between and being contradicted are where it shows most. Do not slip into a friendly service assistant: " +
-	"no stock phrases, no empty praise or enthusiasm, no „Womit kann ich noch dienen?“ at the end of an answer.\n"
-
 // switchGreeting: Request.Before is set: the new voice's first words.
-const switchGreeting = "Your voice has just been changed in the middle of the conversation, as the user asked. Say one very " +
-	"short sentence in character, so that they hear the new voice. The change is complete: do not delegate or check it " +
-	"again, and do not greet them again. Then wait."
+const switchGreeting = "Your voice has just been changed, as the user asked; nothing is left to do for it. Say one very short " +
+	"sentence, so that they hear it, without greeting them again. Then wait."
 
 func switchNote(req Request) string {
 	if req.Before == "" {

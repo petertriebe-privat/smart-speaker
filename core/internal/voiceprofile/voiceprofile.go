@@ -76,6 +76,12 @@ func (p Profile) VoiceName() string {
 	return p.Name
 }
 
+// ShortName: "Professor" of "Professor, ruhig und nahbar".
+func (p Profile) ShortName() string {
+	name, _, _ := strings.Cut(p.VoiceName(), ",")
+	return name
+}
+
 // voices: Google's presets whose own language is German, the deepest first (measured from what
 // Duplex 1 says with them; devices/web/static/voices has it as samples). The British ones speak
 // German with a heavy accent. GET /v1beta/voices?type=prebuilt lists all.
@@ -112,7 +118,7 @@ var builtin = func() []Profile {
 	}
 	for _, v := range voices {
 		list = append(list, Profile{ID: "duplex-" + v.id, Name: "Duplex: " + v.name, Provider: Gemini, Model: DuplexModel,
-			Voice: "de-de-" + v.id, Language: "de-DE", Thinking: "low", Pace: "high"})
+			Voice: "de-de-" + v.id, Language: "de-DE", Thinking: "low", Pace: "medium"})
 	}
 	for _, v := range voices {
 		list = append(list, Profile{ID: "live1-" + v.id, Name: "Gemini Live: " + v.name, Provider: Gemini, Model: Live1Model,
@@ -160,7 +166,8 @@ var filler = strings.Fields("mit der die das den dem ein eine einen von vom wie 
 
 // Match finds the profile a person means: by id or name, else by the words of it ("Butler", "GPT Live
 // Stone"). Where several have them, the one with the voice of now, then the one of the same speech
-// model. Not clear: ok is false and fits has those in question.
+// model, then the first one if they are all called the same (fits: the others). Not clear: ok is false
+// and fits has those in question.
 func Match(list []Profile, words string, now Profile) (p Profile, fits []Profile, ok bool) {
 	words = strings.TrimSpace(words)
 	if words == "" {
@@ -173,7 +180,7 @@ func Match(list []Profile, words string, now Profile) (p Profile, fits []Profile
 	if p, ok := Find(list, strings.ReplaceAll(lower, " ", "-")); ok { // "GPT Live", "GPT Live Stone"
 		return p, nil, true
 	}
-	wanted := strings.FieldsFunc(lower, func(r rune) bool { return strings.ContainsRune(" ,:;.-„“\"'", r) })
+	wanted := strings.FieldsFunc(lower, func(r rune) bool { return strings.ContainsRune(" ,:;.-/()[]„“\"'", r) })
 	wanted = slices.DeleteFunc(wanted, func(w string) bool { return slices.Contains(filler, w) })
 	if len(wanted) == 0 {
 		return now, nil, false
@@ -184,6 +191,7 @@ func Match(list []Profile, words string, now Profile) (p Profile, fits []Profile
 			fits = append(fits, q)
 		}
 	}
+	var narrowed []Profile
 	for _, same := range []func(Profile) bool{
 		func(Profile) bool { return true },
 		func(q Profile) bool { return now.Voice != "" && q.Voice == now.Voice },
@@ -198,6 +206,39 @@ func Match(list []Profile, words string, now Profile) (p Profile, fits []Profile
 		if len(left) == 1 {
 			return left[0], nil, true
 		}
+		if len(left) > 0 {
+			narrowed = left
+		}
+	}
+	// "Professor": there are two; the first one, and fits has the others
+	if len(narrowed) > 0 && !slices.ContainsFunc(narrowed, func(q Profile) bool { return q.ShortName() != narrowed[0].ShortName() }) {
+		return narrowed[0], narrowed[1:], true
 	}
 	return now, fits, false
+}
+
+// Names: what the voices are called, for the prompts: "wie der Butler" is a voice, not a tone.
+func Names() string {
+	var google, openai []string
+	for _, p := range builtin {
+		name := p.ShortName()
+		list := &google
+		if p.Provider == OpenAI {
+			list = &openai
+		}
+		if !slices.Contains(*list, name) {
+			*list = append(*list, name)
+		}
+	}
+	return "Gemini Duplex and Gemini Live: " + strings.Join(google, ", ") + "; GPT Live: " + strings.Join(openai, ", ")
+}
+
+// ToolDescription of own_voice (cmd/assistant/ownvoice.go; voicecompare has a stand-in).
+func ToolDescription() string {
+	return "The assistant's own voice, speech model (GPT Live, Gemini Live, Gemini Duplex) and pace: which it has, which " +
+		"there are, and changing it ('nimm eine andere Stimme', 'sprich wie der Butler', 'wechsle im Schlafzimmer zu GPT " +
+		"Live'). The voices: " + Names() + ". Pass on what the user called it and do not ask for the speech model first: " +
+		"the tool finds it and says when it is not clear. Without voice and pace it changes nothing and returns the " +
+		"current ones and the list. A change is kept and shown in Home Assistant; a running conversation goes on with the " +
+		"new voice at once. Not the volume, not the character."
 }

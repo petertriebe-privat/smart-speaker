@@ -32,7 +32,7 @@ func TestList(t *testing.T) {
 func TestWithPace(t *testing.T) {
 	for _, c := range []struct{ id, pace, want string }{
 		{Default, "", "medium"}, {"gpt-live-flitz", "high", "high"}, {"gpt-live-flitz", "odd", "medium"},
-		{"duplex-tutor-5", "", "high"}, {"duplex-tutor-5", "low", "low"}, {"live1-tutor-5", "high", ""},
+		{"duplex-tutor-5", "", "medium"}, {"duplex-tutor-5", "low", "low"}, {"live1-tutor-5", "high", ""},
 	} {
 		if p, ok := Find(List(nil), c.id); !ok || p.WithPace(c.pace).Pace != c.want {
 			t.Errorf("%s with %q: %q, want %q", c.id, c.pace, p.WithPace(c.pace).Pace, c.want)

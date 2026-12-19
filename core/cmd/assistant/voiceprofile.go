@@ -14,7 +14,6 @@ import (
 	"echo-assistant/internal/hamqtt"
 	"echo-assistant/internal/live"
 	"echo-assistant/internal/prompts"
-	"echo-assistant/internal/tools"
 	"echo-assistant/internal/voiceprofile"
 )
 
@@ -150,80 +149,6 @@ func (d *device) profileEntities() []hamqtt.Entity {
 				"entity_category": "config"}})
 	}
 	return selects
-}
-
-// addVoiceTool: the assistant tells which voice it has and takes another one, at once where a
-// conversation runs (live/switch.go). Not on the Fire TV and in the phone app: push to talk there.
-func (d *device) addVoiceTool() {
-	if board.Android {
-		return
-	}
-	where := `, "where": {"type": "string", "enum": ["here", "speaker", "phone"], "description": "here (default): this ` +
-		`conversation's, i.e. phone during a call; phone: all calls"}`
-	if board.Web {
-		where = "" // no calls
-	}
-	d.registry.Add(tools.Tool{
-		Name: "own_voice",
-		Description: "The assistant's own voice and speech model (GPT Live, Gemini Live, Gemini Duplex): which it has now, " +
-			"which there are, and changing it ('nimm eine andere Stimme', 'sprich wie der Butler', 'wechsle zu GPT Live'). " +
-			"Without voice it changes nothing and returns the current one and the list. A change holds from now on, also " +
-			"for later conversations, and a running one goes on with it at once. Not the volume, not the character.",
-		Parameters: `{"type": "object", "additionalProperties": false,
-			"properties": {"voice": {"type": "string", "description": "id or name from the list, or what the user called it; leave out to ask"}` + where + `},
-			"required": []}`,
-		Run: d.ownVoice,
-	})
-}
-
-func (d *device) ownVoice(args map[string]any, ctx tools.Context) string {
-	where, _ := args["where"].(string)
-	call := where == "phone" || where != "speaker" && ctx.Conversation != nil && ctx.Conversation.Label() == "phone"
-	session, now, place := d.session, d.voiceProfile(), "at the speaker"
-	if call {
-		session, now, place = d.phoneSession, d.callProfile(), "on the phone"
-	}
-	if running := session.Profile(); session.State() == live.Live && running.ID != "" {
-		now, _ = voiceprofile.Find(d.profiles(), running.ID) // the fallback, if the chosen one was not reached
-	}
-	wanted, _ := args["voice"].(string)
-	if strings.TrimSpace(wanted) == "" {
-		return "Voice " + place + " now: " + voiceLine(now) + "\nAll:\n" + voiceLines(d.profiles())
-	}
-	p, fits, ok := voiceprofile.Match(d.profiles(), wanted, now)
-	switch {
-	case !ok && len(fits) > 0:
-		return "Not changed, several fit. Ask the user which one:\n" + voiceLines(fits)
-	case !ok:
-		return "Not changed, there is no such voice. All:\n" + voiceLines(d.profiles())
-	}
-	if p.Provider == voiceprofile.Gemini && d.cfg.Secrets.String("GEMINI_API_KEY") == "" {
-		return "Error: not changed, GEMINI_API_KEY is missing for Google's voices."
-	}
-	d.setProfile(call, p.ID)
-	done := "Voice " + place + " is now " + voiceLine(p) + "."
-	if !call {
-		p = d.voiceProfile() // with its pace
-	}
-	switch {
-	case p.ID == now.ID:
-		return done
-	case session.Switch(p):
-		return done + " It takes over this conversation in about two seconds and speaks up itself: say nothing about it."
-	}
-	return done + " It holds from the next conversation on."
-}
-
-func voiceLine(p voiceprofile.Profile) string {
-	return p.Engine() + ", " + p.VoiceName() + " [" + p.ID + "]"
-}
-
-func voiceLines(list []voiceprofile.Profile) string {
-	var lines []string
-	for _, p := range list {
-		lines = append(lines, "- "+voiceLine(p))
-	}
-	return strings.Join(lines, "\n")
 }
 
 // listenAlong: the backend of a Duplex session (live/duplex.go).
