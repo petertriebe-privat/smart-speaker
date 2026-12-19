@@ -40,6 +40,7 @@ import (
 	"echo-assistant/internal/parceltrack"
 	"echo-assistant/internal/people"
 	"echo-assistant/internal/phone"
+	"echo-assistant/internal/pictures"
 	"echo-assistant/internal/prefer"
 	"echo-assistant/internal/presence"
 	"echo-assistant/internal/prompts"
@@ -75,6 +76,7 @@ type services struct {
 	agenda    *agenda.Agenda
 	mcp       *mcpservers.Service
 	images    *images.Service
+	pictures  *pictures.Service
 	files     *files.Service
 	mailwatch *mailwatch.Service
 	parcels   *parceltrack.Tracker // 17TRACK through HA (#7); primary only, nil elsewhere
@@ -247,10 +249,17 @@ func (d *device) setupServices() {
 	}
 
 	// Chats: an incoming message is answered by the agent with all tools.
+	s.pictures = pictures.New(s.people) // what they send is there for every conversation
 	chat := func(req chatcore.Request) string {
 		var file *agent.File
 		if req.File != nil {
 			file = &agent.File{Name: req.File.Name, Type: req.File.MIME, Data: req.File.Data}
+			if mime := chatcore.ImageType(req.File.MIME, req.File.Name); mime != "" {
+				s.pictures.Keep(req.Person, req.Channel, req.Text, chatcore.DataURL(mime, req.File.Data))
+			}
+		}
+		if req.Image != "" {
+			s.pictures.Keep(req.Person, req.Channel, req.Text, req.Image)
 		}
 		return s.agent.Run(req.Task, agent.Options{Instructions: req.Instructions, Thread: req.Thread,
 			Image: req.Image, Person: req.Person, File: file, Origin: req.Channel})
@@ -395,6 +404,7 @@ func (d *device) setupServices() {
 	}
 	d.setupBehaviour() // behaviour.go
 	s.images.AddTools(r)
+	s.pictures.AddTools(r)
 	s.mail.AddTools(r)
 	s.mailwatch.AddTools(r)
 	s.journal.AddTools(r)

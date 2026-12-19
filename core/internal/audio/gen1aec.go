@@ -2,8 +2,10 @@ package audio
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"log"
+	"os"
 	"sync"
 	"time"
 
@@ -27,6 +29,7 @@ const (
 	// the reference is 20 dB and more below the microphones; the filter wants similar levels
 	rawRefGain = 8
 	rawPeriod  = 320         // 20 ms at 16 kHz
+	roomEvery  = time.Hour   // between two writes of the room (the flash wears)
 	rawLost    = 2 * MicRate // further behind: skip (under load the loop stood still for 0.6 s; the ring holds 6 s)
 )
 
@@ -43,8 +46,9 @@ type rawEcho struct {
 }
 
 // StartEchoCancel: the raw capture runs, audible tells when the assistant sounds. From then on
-// Run delivers the cleaned microphone while audible.
-func (m *Mic) StartEchoCancel(audible func() bool) error {
+// Run delivers the cleaned microphone while audible. roomFile keeps what it learns of the room over
+// a restart ("" = do not).
+func (m *Mic) StartEchoCancel(audible func() bool, roomFile string) error {
 	mics, err := OpenRing(rawMics)
 	if err != nil {
 		return err
@@ -64,7 +68,9 @@ func (m *Mic) StartEchoCancel(audible func() bool) error {
 	m.stopEchoLocked()
 	if m.canceller == nil { // it knows the room from the last conversation
 		m.canceller = aec.New(aec.Small)
+		m.loadRoom(roomFile)
 	}
+	m.roomFile = roomFile
 	m.canceller.Pause()
 	m.echo = &rawEcho{mics: mics, ref: ref, c: m.canceller, next: min(mics.Written(), ref.Written()),
 		hold: make([]float32, rawHold)}
@@ -80,11 +86,50 @@ func (m *Mic) StopEchoCancel() {
 
 func (m *Mic) stopEchoLocked() {
 	if m.echo != nil {
+		m.saveRoom()
 		m.echo.mics.Close()
 		m.echo.ref.Close()
 		m.echo = nil
 	}
 	m.echoReady.Store(false)
+}
+
+// loadRoom: the canceller goes on with the room it knew before the restart.
+func (m *Mic) loadRoom(file string) {
+	if file == "" {
+		return
+	}
+	data, err := os.ReadFile(file)
+	if err == nil {
+		err = m.canceller.SetRoom(data)
+	}
+	switch {
+	case err == nil:
+		log.Printf("[Echo] the room is known from before the restart (%.0f dB)", m.canceller.Reduction())
+	case !errors.Is(err, os.ErrNotExist):
+		log.Printf("[Echo] the room is learned anew: %v", err)
+	}
+}
+
+// saveRoom: after the first conversation that knew the room, then once an hour at most.
+func (m *Mic) saveRoom() {
+	if m.roomFile == "" || !m.roomSaved.IsZero() && time.Since(m.roomSaved) < roomEvery {
+		return
+	}
+	data := m.canceller.Room()
+	if data == nil {
+		return
+	}
+	m.roomSaved = time.Now()
+	err := os.WriteFile(m.roomFile+".new", data, 0o600)
+	if err == nil {
+		err = os.Rename(m.roomFile+".new", m.roomFile)
+	}
+	if err != nil {
+		log.Printf("[Echo] the room is not saved: %v", err)
+		return
+	}
+	log.Printf("[Echo] the room is saved (%.0f dB)", m.canceller.Reduction())
 }
 
 // EchoCancelStatus: for ctl status.

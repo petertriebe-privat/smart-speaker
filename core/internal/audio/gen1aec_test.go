@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 	"math/rand"
+	"path/filepath"
 	"testing"
 
 	"echo-assistant/internal/aec"
@@ -67,6 +68,12 @@ func TestRawEchoCancelled(t *testing.T) {
 	}
 	if !m.EchoCancelled() || 10*math.Log10(in/(out+1)) < 20 {
 		t.Fatalf("ready %v, %.1f dB less", m.EchoCancelled(), 10*math.Log10(in/(out+1)))
+	}
+	m.roomFile = filepath.Join(t.TempDir(), "room")
+	m.saveRoom()
+	next := &Mic{canceller: aec.New(aec.Small)}
+	if next.loadRoom(m.roomFile); next.canceller.Reduction() < 8 {
+		t.Error("the room is forgotten after a restart")
 	}
 	audible = false
 	pcm[0] = 1234

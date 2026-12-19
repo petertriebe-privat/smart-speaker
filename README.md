@@ -60,7 +60,7 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   ahead meanwhile, without audio. A promise to look something up that nothing followed is
   reminded, and the conversation waits for it instead of ending after 10 s.
 - Full-duplex speech with GPT Live, interruptible *(Echo: the DSP's echo cancellation, for Gemini
-  Live Duplex our own; Echo Dot 2: our own; both `echo_cancel`, off by default; the M5 mutes
+  Live Duplex our own, which remembers the room over a restart; Echo Dot 2: our own; both `echo_cancel`, off by default; the M5 mutes
   its microphone while it speaks)*; a backend model with the tools behind it.
 - Persona with adjustable cheekiness per person, child-friendly for children; name (`ASSISTANT_NAME`), voice and
   language from [shared/prompts](shared/prompts/).
@@ -164,7 +164,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
 
 ### Messages and mail
 - Telegram: chat, voice notes, photos and documents with the same tools and memory; commands
-  `/neu`, `/aufgaben`, `/skills`, `/freigabe`.
+  `/neu`, `/aufgaben`, `/skills`, `/freigabe`. A photo sent there or over WhatsApp can be asked about in
+  any conversation for a day, also on the phone (`look_at_picture`) *(Echo)*.
 - WhatsApp on the household's own number: chat, voice notes, photos, documents; images, files and
   reports for people without Telegram *(Echo)*; outside WhatsApp's 24-hour window a template, the
   rest when the person answers *(Echo)*.

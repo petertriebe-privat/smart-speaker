@@ -216,3 +216,52 @@ func benchmark(b *testing.B, cfg Config) {
 		run(c, mic, ref)
 	}
 }
+
+// After a restart the filter goes on with the room it knew, when it still is that room.
+func TestRoomAfterRestart(t *testing.T) {
+	if New(Small).Room() != nil {
+		t.Error("a room although nothing was learned")
+	}
+	before := New(Small)
+	ref := speech(11, 12, 120)
+	run(before, inRoom(ref, 200), ref)
+	room := before.Room()
+	if room == nil {
+		t.Fatalf("no room, %.1f dB", before.Reduction())
+	}
+	start := func(delay int) *Canceller {
+		c := New(Small)
+		if err := c.SetRoom(room); err != nil {
+			t.Fatal(err)
+		}
+		if c.Ready() {
+			t.Error("open before it has proved itself")
+		}
+		again := speech(12, 1, 130)
+		run(c, inRoom(again, delay), again)
+		return c
+	}
+	if c := start(200); !c.Ready() {
+		t.Errorf("same room: shut after a second (%.1f dB)", c.Reduction())
+	}
+	if c := start(330); c.Ready() {
+		t.Errorf("another room: open after a second (%.1f dB)", c.Reduction())
+	}
+	// moved: it learns the new place
+	c, again := start(330), speech(13, 20, 120)
+	run(c, inRoom(again, 330), again)
+	if !c.Ready() {
+		t.Errorf("another room: not learned (%.1f dB)", c.Reduction())
+	}
+
+	damaged := append([]byte(nil), room...)
+	damaged[len(damaged)/2] ^= 1
+	for name, data := range map[string][]byte{"damaged": damaged, "cut": room[:100], "empty": nil} {
+		if c := New(Small); c.SetRoom(data) == nil || c.ready {
+			t.Errorf("%s room taken", name)
+		}
+	}
+	if New(Full).SetRoom(room) == nil {
+		t.Error("another canceller's room taken")
+	}
+}

@@ -67,6 +67,9 @@ func (d *device) ownVoice(args map[string]any, ctx tools.Context) string {
 	if q.Where == "" && q.Room == "" && ctx.Conversation != nil && ctx.Conversation.Label() == "phone" {
 		q.Where = "phone"
 	}
+	if q.Where == "phone" {
+		q.Pace = "" // calls have none: "which voices are there" with a pace was taken for a change
+	}
 	return d.voices(q, ctx.Conversation)
 }
 

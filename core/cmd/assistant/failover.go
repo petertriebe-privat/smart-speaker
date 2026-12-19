@@ -55,7 +55,7 @@ const (
 // wake word recordings ("voices", "raw", #61, ~150 MB) made the primary read every file up to
 // 8 MB into RAM for each mirror pull, and Echo 1 hung until the watchdog reset it (20.10.2026).
 var mirrorSkip = []string{"wake", "voice", "voices", "raw", "quick", "mobile-voice", "spotify", mirrorDir, mirrorDir + ".new",
-	"errors.log", "health.log", config.RoleFile, config.RoleFile + ".new", takeoverNote}
+	"errors.log", "health.log", config.RoleFile, config.RoleFile + ".new", takeoverNote, roomFile, roomFile + ".new"}
 
 type stateFiles struct {
 	Epoch int               `json:"epoch"`

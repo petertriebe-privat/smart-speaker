@@ -43,6 +43,8 @@ type Mic struct {
 	canceller *aec.Canceller
 	audible   func() bool
 	echoReady atomic.Bool
+	roomFile  string    // what the canceller has learned, for the next start
+	roomSaved time.Time // last written
 }
 
 func OpenMic(path string) (*Mic, error) {
