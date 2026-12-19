@@ -275,7 +275,7 @@ func main() {
 	d.profileChoice.Store(cfg.Settings.VoiceProfile)
 	d.callChoice.Store(cfg.Settings.CallProfile)
 	d.paceChoice.Store(cfg.Settings.VoicePace)
-	d.session = live.New(live.Options{APIKey: apiKey, EchoGate: cfg.Settings.EchoGate, Label: "speaker", Room: cfg.Settings.Room,
+	d.session = live.New(live.Options{APIKey: apiKey, EchoGate: cfg.Settings.EchoGate, EchoCancelled: audio.DotEchoCancelled, Label: "speaker", Room: cfg.Settings.Room,
 		Realtime: liveRealtime(cfg.Settings.RealtimeModel), Profile: d.voiceProfile(), GeminiKey: geminiKey},
 		hooks("speaker"), d.registry, d.speaker, d.mic)
 	d.phoneSession = live.New(live.Options{APIKey: apiKey, Label: "phone", Profile: d.callProfile(), GeminiKey: geminiKey}, hooks("phone"), d.registry, d.speaker, nil)
@@ -388,6 +388,7 @@ func (d *device) startAudio() {
 			log.Printf("[Audio] %v", err)
 			return
 		}
+		audio.SetDotEchoCancel(d.cfg.Settings.EchoCancel)
 		d.mic, _ = audio.DotMic()
 		if addr := d.cfg.Settings.BTSpeaker; addr != "" {
 			exe, _ := os.Executable()
@@ -754,7 +755,7 @@ func (d *device) command(line string) string {
 		status := fmt.Sprintf("version=%s commit=%s state=%s muted=%v volume=%d gate=%v time_synced=%v mic_peak=%d underruns=%d",
 			version, buildCommit(), d.session.State(), d.muted.Load(), vol, d.session.EchoGate(), netx.TimeSynced, d.mic.Peak(), d.speaker.Underruns())
 		if board.Dot2 {
-			status += fmt.Sprintf(" loopback_peak=%d", audio.DotLoopback()) // since the last status
+			status += fmt.Sprintf(" loopback_peak=%d echo_cancel=%s", audio.DotLoopback(), audio.DotEchoStatus()) // since the last status
 		}
 		return status
 	case "say":
@@ -860,6 +861,21 @@ func (d *device) command(line string) string {
 	case "gate":
 		d.session.SetEchoGate(arg == "on")
 		return fmt.Sprintf("echo gate %v", d.session.EchoGate())
+	case "aec": // the Dot's echo cancellation until the next start: aec [on|off]
+		if arg != "" {
+			audio.SetDotEchoCancel(arg == "on")
+		}
+		return "echo cancellation " + audio.DotEchoStatus()
+	case "aecrec": // aecrec [seconds]: microphone, playback and cleaned microphone for cmd/aeccheck
+		seconds, err := strconv.Atoi(cmp.Or(arg, "30"))
+		if err != nil {
+			return "error: aecrec [seconds]"
+		}
+		path := filepath.Join(d.cfg.Settings.RunDir, "aec.wav")
+		if err := audio.RecordDotEcho(path, seconds); err != nil {
+			return "error: " + err.Error()
+		}
+		return "recording to " + path
 	case "tone":
 		d.speaker.Tone(880, 150, 0.2)
 		return "ok"

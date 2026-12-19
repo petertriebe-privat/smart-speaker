@@ -460,6 +460,8 @@ The service loop is replaced by a deploy, but keeps running in the old version u
 /usr/local/echo-dev/jarvis/jarvis ctl say <text>    # system hint to the running conversation
 /usr/local/echo-dev/jarvis/jarvis ctl volume 40
 /usr/local/echo-dev/jarvis/jarvis ctl gate on|off   # microphone mute while the assistant speaks
+/usr/local/echo-dev/jarvis/jarvis ctl aec on|off    # Echo Dot 2: echo cancellation in software, until the next start
+/usr/local/echo-dev/jarvis/jarvis ctl aecrec 30     # Echo Dot 2: 30 s of microphone, playback and cleaned microphone as a wav
 /usr/local/echo-dev/jarvis/jarvis ctl led 0 ff0000  # one LED for calibration, 10 s
 /usr/local/echo-dev/jarvis/jarvis ctl ledtest       # red chase light from 12 o'clock clockwise
 /usr/local/echo-dev/jarvis/jarvis ctl inject <file.raw>  # 16 kHz s16le as microphone (tests, also wake word)
@@ -798,4 +800,4 @@ Google over its hosted Workspace MCP servers (#34, 2026-11-29): with a second, a
 
 Open: a test suite on the device like `tests/device/run_tests.py`; idle CPU (mainly the LED loop).
 
-**Echo Dot 2** (since 2026-10-20): the same binary; `internal/board` selects there ALSA directly instead of DSP/PulseAudio, the IS31FL3236 ring and the privacy switch. Without echo cancellation (echo gate on, no barge-in) and without Bluetooth (no `bluetooth_pair`, no phone over oFono, prompt paragraph `LIVE_ECHO_BLUETOOTH` dropped): 107 tools. Details, measurements and operation: [21-echo-dot-linux-ssh.md](../hardware/dot2/docs/21-echo-dot-linux-ssh.md#the-assistant-on-the-dot).
+**Echo Dot 2** (since 2026-10-20): the same binary; `internal/board` selects there ALSA directly instead of DSP/PulseAudio, the IS31FL3236 ring and the privacy switch. Echo cancellation in software (`echo_cancel`, off by default until it is measured on the device; without it echo gate on, no barge-in) and without Bluetooth (no `bluetooth_pair`, no phone over oFono, prompt paragraph `LIVE_ECHO_BLUETOOTH` dropped): 107 tools. Details, measurements and operation: [21-echo-dot-linux-ssh.md](../hardware/dot2/docs/21-echo-dot-linux-ssh.md#the-assistant-on-the-dot).

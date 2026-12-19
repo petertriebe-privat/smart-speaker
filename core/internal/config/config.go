@@ -32,7 +32,10 @@ type Settings struct {
 	StateDir  string `json:"state_dir"`  // persistent data (memory, usage)
 	RunDir    string `json:"run_dir"`    // RAM: control socket, logs
 	EchoGate  bool   `json:"echo_gate"`  // mute the microphone while the assistant speaks (no barge-in)
-	Primary   bool   `json:"primary"`    // the household's assistant: backups, archive, pollers, phone; true only in one Echo's device.json
+	// EchoCancel: the Echo Dot 2 takes its own sound out of its microphone in software (package
+	// aec); while that works the echo gate stays open. Unused on the Echo Gen 1 (its DSP does it).
+	EchoCancel bool `json:"echo_cancel"`
+	Primary    bool `json:"primary"` // the household's assistant: backups, archive, pollers, phone; true only in one Echo's device.json
 	// SpotifyName: the Echo's name as a Spotify Connect speaker (librespot); "" = no speaker.
 	SpotifyName string `json:"spotify_name"`
 	// VoicePeak: microphone peak that counts as the user speaking (the DSP's output is quieter

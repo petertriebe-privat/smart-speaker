@@ -238,9 +238,11 @@ type Hooks struct {
 
 type Options struct {
 	APIKey   string
-	EchoGate bool   // at start: mute the microphone while the assistant is audible (SetEchoGate changes it)
-	Label    string // "speaker" or "phone": several sessions run side by side
-	Room     string // the speaker's room (tools.Context.Room); "" for the phone
+	EchoGate bool // at start: mute the microphone while the assistant is audible (SetEchoGate changes it)
+	// EchoCancelled: the echo is taken out of the microphone right now, the gate stays open; nil = never.
+	EchoCancelled func() bool
+	Label         string // "speaker" or "phone": several sessions run side by side
+	Room          string // the speaker's room (tools.Context.Room); "" for the phone
 	// Realtime: a Realtime model instead of GPT Live (realtime.go), for push to talk; "" = GPT Live.
 	// SetRealtime changes it for the next session.
 	Realtime string
@@ -414,6 +416,11 @@ func New(opts Options, hooks Hooks, registry *tools.Registry, speaker *audio.Spe
 // false relies on the DSP's echo cancellation.
 func (s *Session) SetEchoGate(on bool) { s.echoGate.Store(on) }
 func (s *Session) EchoGate() bool      { return s.echoGate.Load() }
+
+// gateClosed: the microphone would hear the assistant now.
+func (s *Session) gateClosed() bool {
+	return s.echoGate.Load() && (s.opts.EchoCancelled == nil || !s.opts.EchoCancelled()) && s.out().Speaking(echoTail)
+}
 
 // SetPaused holds the conversation without ending it: the model hears nothing more (FeedLine
 // drops the audio), says nothing more (what he had begun is dropped) and none of the timers that
@@ -874,7 +881,7 @@ func (s *Session) feedLocked(pcm []int16) {
 	// The clip mutes the microphone for GPT Live too: the DSP does not cancel it fully, GPT Live
 	// heard "Yeah, sir" and answered its own "Ja, Sir?" with "Was kann ich für Sie tun?" before
 	// the user's question (18.10.2026). It only plays when the user is quiet anyway.
-	gated := acking || s.echoGate.Load() && s.out().Speaking(echoTail)
+	gated := acking || s.gateClosed()
 	start := len(s.pending)
 	// The clip's frames are left out, not sent as zeros: the clip now plays while the session
 	// connects, and its 2-3 s of digital silence at the start made GPT Live transcribe "Ja" from
