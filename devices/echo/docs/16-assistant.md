@@ -63,6 +63,19 @@ said meanwhile is kept) and the error log says so. Strangers on the phone, callb
 Live. Push to talk keeps the Realtime API. Not on the M5 (no echo cancellation, one TLS connection) and not on the Fire
 TV (push to talk only).
 
+**Its own voice** (`live/switch.go`, tool `own_voice`). On the first call with Duplex (2026-12-19) it insisted for two
+minutes that the phone only has "the standard voice" and that the user was mistaken: nothing told it. Now every
+model's instructions name its speech model and voice, and say that the user is right about what they hear. `own_voice`
+tells the current voice, lists them and changes it, for the speaker or the phone; kept like a choice in Home Assistant.
+A running conversation goes on with the new one (`Session.Switch`): it connects beside the old one, gets the last 3000
+bytes of the conversation, waits up to 3 s for the old one's sentence and takes over; not reached, the old one stays.
+Measured with the real models, Duplex to GPT Live: 1.8 and 4.4 s after the tool, and the new one knew what had been said
+before. Not with push to talk (Fire TV, phone app), with strangers and in conferences.
+
+**Character with Google's models.** On the same call it was a friendly service assistant rather than the persona. Google's
+wording for a lively Duplex asked for a "collaborative partner" with "encouragement" after the persona: that is out, and
+a reminder of the personality now stands last in the instructions (`characterNote`).
+
 **The backend stays ours** with every model (`DELEGATION_MODEL`, the tools, rules and memory):
 
 | Model | How it reaches the backend |

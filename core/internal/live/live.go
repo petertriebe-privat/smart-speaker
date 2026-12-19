@@ -118,6 +118,7 @@ type Output interface {
 
 // Request: why a conversation starts. Empty Reason at the speaker: the user pressed the button.
 type Request struct {
+	Before string // the conversation so far, when another voice takes it over (Switch)
 	Reason string // The assistant speaks up / calls itself: the occasion or task
 	Person string // who he talks with for sure, "" = unknown
 	Insist bool   // address them again until they answer (speaker only)
@@ -250,6 +251,7 @@ type Options struct {
 	// value is GPT Live. GeminiKey: for the profiles of Google's models.
 	Profile   voiceprofile.Profile
 	GeminiKey string
+	Voices    bool // the assistant may change its voice: the backend has own_voice (switch.go)
 }
 
 // EndSoon: end_call: hang up once the assistant is quiet (GPT Live decided it is over).
@@ -388,6 +390,8 @@ type Session struct {
 	realtimeSet                                     bool
 	notices                                         []notice
 	profile, profileNext                            voiceprofile.Profile   // SetProfile
+	switching                                       bool                   // Switch is connecting (switch.go)
+	usageBefore                                     int                    // seconds of the voices before it
 	gem                                             atomic.Pointer[gemini] // a session with Google's model (gemini.go), else nil
 	checked                                         time.Time              // lastActivity the end check last ran for
 	checkedAt                                       time.Time
@@ -591,6 +595,7 @@ func (s *Session) Start(req Request) bool {
 	s.held = !s.quickChecked && s.hooks.QuickCommand != nil
 	s.holdUntil, s.heldAudio, s.heldCalls = time.Now().Add(holdMax), nil, nil
 	s.dropping = false
+	s.switching, s.usageBefore = false, 0
 	s.stall.reset()
 	if req.Reason == "" && !req.Phone && !req.Again && !req.Wake && !req.Decided { // the button
 		s.ackAt = time.Now().Add(ackWait)
@@ -654,23 +659,15 @@ func (s *Session) connect(ctx context.Context) {
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
-	header := http.Header{}
-	header.Set("Authorization", "Bearer "+s.opts.APIKey)
 	started := time.Now()
-	conn, resp, err := websocket.Dial(dialCtx, s.endpoint(), &websocket.DialOptions{
-		HTTPClient: netx.Client(0), HTTPHeader: header, CompressionMode: websocket.CompressionDisabled})
+	conn, err := s.dial(dialCtx)
 	if err != nil {
-		detail := ""
-		if resp != nil {
-			detail = fmt.Sprintf(" (HTTP %d)", resp.StatusCode)
-		}
 		if ctx.Err() != nil {
 			return // closed while connecting (the button again): no failure
 		}
-		s.fail("Verbindung fehlgeschlagen: " + err.Error() + detail)
+		s.fail("Verbindung fehlgeschlagen: " + err.Error())
 		return
 	}
-	conn.SetReadLimit(16 << 20) // session.started echoes the whole configuration
 	log.Printf("[Live] connected in %d ms", time.Since(started).Milliseconds())
 	req, ok := s.connected(conn)
 	if !ok {
@@ -679,9 +676,25 @@ func (s *Session) connect(ctx context.Context) {
 	if s.realtime() {
 		s.rtStart(req)
 	} else {
-		s.sendSessionStart(req)
+		s.send(s.sessionStart(s.Profile(), req))
 	}
 	go s.read(ctx, conn)
+}
+
+// dial: a connection to OpenAI.
+func (s *Session) dial(ctx context.Context) (*websocket.Conn, error) {
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+s.opts.APIKey)
+	conn, resp, err := websocket.Dial(ctx, s.endpoint(), &websocket.DialOptions{
+		HTTPClient: netx.Client(0), HTTPHeader: header, CompressionMode: websocket.CompressionDisabled})
+	if err != nil {
+		if resp != nil {
+			err = fmt.Errorf("%w (HTTP %d)", err, resp.StatusCode)
+		}
+		return nil, err
+	}
+	conn.SetReadLimit(16 << 20) // session.started echoes the whole configuration
+	return conn, nil
 }
 
 // connected: the connection is the session's from now on; false = the session is over already.
@@ -715,11 +728,10 @@ func (s *Session) silenceOutput() {
 	s.out().Flush()
 }
 
-func (s *Session) sendSessionStart(req Request) {
-	p := s.Profile()
+func (s *Session) sessionStart(p voiceprofile.Profile, req Request) map[string]any {
 	session := map[string]any{
 		"model":        cmp.Or(p.Model, prompts.Text("LIVE_MODEL")),
-		"instructions": s.hooks.Instructions(req),
+		"instructions": s.hooks.Instructions(req) + s.voiceNote(p, req) + switchNote(req),
 		"audio": map[string]any{
 			"format": map[string]any{"type": "audio/pcm", "rate": audio.SpeakerRate},
 			"output": map[string]any{"voice": cmp.Or(p.Voice, prompts.Text("LIVE_VOICE"))},
@@ -745,7 +757,7 @@ func (s *Session) sendSessionStart(req Request) {
 	if s.hooks.Triggers != nil && !req.Phone && prompts.Bool("LIVE_DECISION_TRIGGERS", true) {
 		session["triggers"] = s.hooks.Triggers
 	}
-	s.send(map[string]any{"type": "session.start", "session": session})
+	return map[string]any{"type": "session.start", "session": session}
 }
 
 func (s *Session) send(event any) bool {

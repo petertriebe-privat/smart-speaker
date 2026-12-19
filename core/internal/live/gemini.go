@@ -113,7 +113,7 @@ func (s *Session) geminiCreate(g *gemini, req Request) map[string]any {
 		"generation_config": map[string]any{"thinking_level": cmp.Or(p.Thinking, "low"),
 			"speech_config": []any{map[string]any{"voice": p.Voice, "language": cmp.Or(p.Language, "de-DE")}},
 			"audio_config":  map[string]any{"input_stream": fmt.Sprintf("audio/pcm;rate=%d", geminiRate)}}}
-	instructions := s.hooks.Instructions(req)
+	instructions := s.hooks.Instructions(req) + s.voiceNote(p, req) + switchNote(req)
 	if g.duplex {
 		instructions += duplexInstructions(p, req)
 		create["tools"] = []any{askHouseTool()}
@@ -121,7 +121,7 @@ func (s *Session) geminiCreate(g *gemini, req Request) map[string]any {
 		instructions += geminiDelegateNote
 		create["tools"] = []any{delegateTool()}
 	}
-	create["system_instruction"] = instructions
+	create["system_instruction"] = instructions + characterNote
 	return create
 }
 
@@ -188,14 +188,19 @@ func (s *Session) geminiDial(ctx context.Context, first map[string]any, want str
 	return nil, "", err
 }
 
-// geminiRun: the session is up.
-func (s *Session) geminiRun(g *gemini) {
+// geminiTasks run beside the reader as long as the model talks here.
+func (s *Session) geminiTasks(g *gemini) {
 	go s.geminiPlay(g)
 	go s.geminiKeepalive(g)
 	if g.duplex {
 		go s.duplexReports(g)
 		go s.duplexListen(g)
 	}
+}
+
+// geminiRun: the session is up.
+func (s *Session) geminiRun(g *gemini) {
+	s.geminiTasks(g)
 	data, _ := json.Marshal(map[string]any{"type": "session.started", "session": map[string]any{"id": g.id}})
 	s.onEvent(data)
 	if g.duplex && duplexGreeting(s.Request()) != "" {
@@ -439,7 +444,12 @@ func (s *Session) geminiDelegate(callID string, arguments json.RawMessage) {
 		Task string `json:"task"`
 	}
 	json.Unmarshal(arguments, &args)
+	g := s.gem.Load()
 	s.runDelegate(args.Task, func(out string) {
+		if s.gem.Load() != g { // another voice has taken over (switch.go)
+			s.Notice("Result of what the user asked for before your voice changed: "+out, false)
+			return
+		}
 		s.geminiSend(map[string]any{"event_type": "function_result", "call_id": callID, "name": "delegate",
 			"is_error": strings.HasPrefix(out, "Error"), "result": map[string]any{"result": out}})
 	})

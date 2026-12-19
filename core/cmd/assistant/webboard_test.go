@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"echo-assistant/internal/config"
@@ -132,5 +133,38 @@ func TestWebApprove(t *testing.T) {
 	}
 	if out := d.webApprove("send_telegram", map[string]any{"to": "Anna", "text": "x"}, tools.Context{Channel: tools.Agent, Person: admin}); out != "" {
 		t.Errorf("a message to oneself: %s", out)
+	}
+}
+
+func TestOwnVoice(t *testing.T) {
+	dir := t.TempDir()
+	d := &device{cfg: &config.Config{Settings: config.Settings{StateDir: dir}, Secrets: config.Secrets{"GEMINI_API_KEY": "k"}},
+		registry:     &tools.Registry{},
+		session:      live.New(live.Options{Label: "speaker"}, live.Hooks{}, &tools.Registry{}, nil, nil),
+		phoneSession: live.New(live.Options{Label: "phone"}, live.Hooks{}, &tools.Registry{}, nil, nil)}
+	d.addVoiceTool()
+	ask := func(args string, from *live.Session) string {
+		ctx := tools.Context{Channel: tools.Voice}
+		if from != nil {
+			ctx.Conversation = from
+		}
+		return d.registry.Call("own_voice", args, ctx)
+	}
+	if out := ask(`{}`, d.session); !strings.Contains(out, "at the speaker now: GPT Live") || !strings.Contains(out, "[duplex-tutor-5]") {
+		t.Errorf("asked: %s", out)
+	}
+	if out := ask(`{"voice":"Duplex Butler"}`, d.phoneSession); !strings.Contains(out, "on the phone is now Gemini Duplex, Butler") ||
+		d.callProfile().ID != "duplex-concierge-7" || d.voiceProfile().ID != voiceprofile.Default {
+		t.Errorf("in a call: %s", out)
+	}
+	if out := ask(`{"voice":"Älterer Herr"}`, d.session); !strings.Contains(out, "several fit") || d.voiceProfile().ID != voiceprofile.Default {
+		t.Errorf("not clear: %s", out)
+	}
+	if ask(`{"voice":"gpt-live-stone","where":"phone"}`, nil); d.callProfile().ID != "gpt-live-stone" {
+		t.Errorf("phone: %s", d.callProfile().ID)
+	}
+	delete(d.cfg.Secrets, "GEMINI_API_KEY")
+	if out := ask(`{"voice":"duplex-tutor-5"}`, d.session); !strings.HasPrefix(out, "Error") {
+		t.Errorf("without a key: %s", out)
 	}
 }

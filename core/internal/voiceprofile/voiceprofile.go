@@ -154,3 +154,50 @@ func Find(list []Profile, key string) (Profile, bool) {
 	}
 	return builtin[0], false
 }
+
+// filler: words around a voice's name ("GPT Live mit der Stimme Stone").
+var filler = strings.Fields("mit der die das den dem ein eine einen von vom wie und zu stimme voice with the modell model")
+
+// Match finds the profile a person means: by id or name, else by the words of it ("Butler", "GPT Live
+// Stone"). Where several have them, the one with the voice of now, then the one of the same speech
+// model. Not clear: ok is false and fits has those in question.
+func Match(list []Profile, words string, now Profile) (p Profile, fits []Profile, ok bool) {
+	words = strings.TrimSpace(words)
+	if words == "" {
+		return now, nil, false
+	}
+	if p, ok := Find(list, words); ok {
+		return p, nil, true
+	}
+	lower := strings.ToLower(words)
+	if p, ok := Find(list, strings.ReplaceAll(lower, " ", "-")); ok { // "GPT Live", "GPT Live Stone"
+		return p, nil, true
+	}
+	wanted := strings.FieldsFunc(lower, func(r rune) bool { return strings.ContainsRune(" ,:;.-„“\"'", r) })
+	wanted = slices.DeleteFunc(wanted, func(w string) bool { return slices.Contains(filler, w) })
+	if len(wanted) == 0 {
+		return now, nil, false
+	}
+	for _, q := range list {
+		text := strings.ToLower(q.Engine() + " " + q.Name + " " + q.ID)
+		if !slices.ContainsFunc(wanted, func(w string) bool { return !strings.Contains(text, w) }) {
+			fits = append(fits, q)
+		}
+	}
+	for _, same := range []func(Profile) bool{
+		func(Profile) bool { return true },
+		func(q Profile) bool { return now.Voice != "" && q.Voice == now.Voice },
+		func(q Profile) bool { return q.Engine() == now.Engine() },
+	} {
+		var left []Profile
+		for _, q := range fits {
+			if same(q) {
+				left = append(left, q)
+			}
+		}
+		if len(left) == 1 {
+			return left[0], nil, true
+		}
+	}
+	return now, fits, false
+}
