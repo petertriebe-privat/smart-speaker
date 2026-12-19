@@ -37,9 +37,23 @@ func readbackInstructions() string {
 }
 
 func speechPCM(ctx context.Context, text string) ([]byte, error) {
-	u, err := url.Parse(base + "/v1/realtime")
+	var audio []byte
+	err := SpeechStream(ctx, text, readbackInstructions(), 1, func(chunk []byte) { audio = append(audio, chunk...) })
 	if err != nil {
 		return nil, err
+	}
+	if len(audio) < 2 || len(audio)%2 != 0 {
+		return nil, errors.New("no valid PCM speech audio")
+	}
+	return audio, nil
+}
+
+// SpeechStream reads text aloud and passes the audio on (mono 24 kHz s16le) as it is made, faster
+// than it is spoken. speed: 1 = as usual, up to 1.5.
+func SpeechStream(ctx context.Context, text, instructions string, speed float64, on func(chunk []byte)) error {
+	u, err := url.Parse(base + "/v1/realtime")
+	if err != nil {
+		return err
 	}
 	query := u.Query()
 	query.Set("model", prompts.Text("TTS_MODEL"))
@@ -49,22 +63,23 @@ func speechPCM(ctx context.Context, text string) ([]byte, error) {
 	req.HTTPHeader.Set("Authorization", "Bearer "+APIKey)
 	conn, _, err := websocket.Dial(ctx, u.String(), req)
 	if err != nil {
-		return nil, fmt.Errorf("speech connection: %w", err)
+		return fmt.Errorf("speech connection: %w", err)
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(1024 * 1024)
 
+	output := map[string]any{"voice": prompts.Text("LIVE_VOICE"), "format": map[string]any{"type": "audio/pcm", "rate": 24000}}
+	if speed != 1 {
+		output["speed"] = speed
+	}
 	config := map[string]any{"type": "session.update", "session": map[string]any{
-		"type": "realtime", "output_modalities": []string{"audio"},
-		"audio": map[string]any{"output": map[string]any{
-			"voice": prompts.Text("LIVE_VOICE"), "format": map[string]any{"type": "audio/pcm", "rate": 24000},
-		}},
+		"type": "realtime", "output_modalities": []string{"audio"}, "audio": map[string]any{"output": output},
 	}}
 	if err := wsjson.Write(ctx, conn, config); err != nil {
-		return nil, err
+		return err
 	}
 
-	var audio []byte
+	size := 0
 	started := false
 	for {
 		var event struct {
@@ -78,7 +93,7 @@ func speechPCM(ctx context.Context, text string) ([]byte, error) {
 			} `json:"error"`
 		}
 		if err := wsjson.Read(ctx, conn, &event); err != nil {
-			return nil, fmt.Errorf("speech response: %w", err)
+			return fmt.Errorf("speech response: %w", err)
 		}
 		switch event.Type {
 		case "session.updated":
@@ -87,30 +102,28 @@ func speechPCM(ctx context.Context, text string) ([]byte, error) {
 			}
 			started = true
 			response := map[string]any{"type": "response.create", "response": map[string]any{
-				"conversation": "none", "instructions": readbackInstructions(),
+				"conversation": "none", "instructions": instructions,
 				"input": []any{map[string]any{"type": "message", "role": "user", "content": []any{
 					map[string]any{"type": "input_text", "text": text},
 				}}},
 			}}
 			if err := wsjson.Write(ctx, conn, response); err != nil {
-				return nil, err
+				return err
 			}
 		case "response.output_audio.delta":
 			chunk, err := base64.StdEncoding.DecodeString(event.Delta)
-			if err != nil || len(audio)+len(chunk) > maxSpeechBytes {
-				return nil, errors.New("invalid or oversized speech audio")
+			if err != nil || size+len(chunk) > maxSpeechBytes {
+				return errors.New("invalid or oversized speech audio")
 			}
-			audio = append(audio, chunk...)
+			size += len(chunk)
+			on(chunk)
 		case "response.done":
 			if event.Response.Status != "completed" {
-				return nil, fmt.Errorf("speech response ended with status %q", event.Response.Status)
+				return fmt.Errorf("speech response ended with status %q", event.Response.Status)
 			}
-			if len(audio) < 2 || len(audio)%2 != 0 {
-				return nil, errors.New("no valid PCM speech audio")
-			}
-			return audio, nil
+			return nil
 		case "error":
-			return nil, fmt.Errorf("speech API: %s", event.Error.Message)
+			return fmt.Errorf("speech API: %s", event.Error.Message)
 		}
 	}
 }

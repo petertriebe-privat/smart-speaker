@@ -102,7 +102,7 @@ func (s *Server) drop() {
 // pagePolicy: the chat loads nothing from elsewhere. An answer can carry text from mails and web
 // pages; a picture's address in it would be a way out for what else is in the conversation.
 const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
-	"font-src 'self'; connect-src 'self'; frame-src 'self'; worker-src 'self'; manifest-src 'self'; " +
+	"font-src 'self'; media-src 'self'; connect-src 'self'; frame-src 'self'; worker-src 'self'; manifest-src 'self'; " +
 	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 var inlineScript = regexp.MustCompile(`(?s)<script>(.*?)</script>`)

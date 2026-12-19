@@ -46,6 +46,7 @@ import (
 	"echo-assistant/internal/store"
 	"echo-assistant/internal/timers"
 	"echo-assistant/internal/tools"
+	"echo-assistant/internal/voiceprofile"
 	"echo-assistant/internal/wakeword"
 )
 
@@ -117,6 +118,9 @@ type device struct {
 	pttLast        time.Time    // its last sample with sound
 	pttButton      bool         // this press was the action button (no conversation was open)
 	realtimeChoice atomic.Value // the Fire TV's voice model chosen in HA (tvboard.go)
+	profileChoice  atomic.Value // string: the voice profile's id (voiceprofile.go)
+	paceChoice     atomic.Value // string: low, medium, high, "" = the profile's
+	callChoice     atomic.Value // string: the same for phone calls
 	tvTurn         tvTurns      // the Fire TV's voice turns: speech to text, backend, text to speech (tvturn.go)
 	screenLive     screenLive   // state and words to the TV in this room (screenlive.go)
 	ringLevel      atomic.Int32 // the ring's brightness 1..255 (never off: hacontrols.go ringFromHA)
@@ -225,6 +229,8 @@ func main() {
 			OnState:      func(st live.State) { d.onSessionState(label, st); d.screenState(label, st) },
 			OnWords:      func(user bool, line string) { d.screenWords(label, user, line) }, // the TV (screenlive.go)
 			Delegate:     d.delegate,                                                        // a Realtime session's backend (tvboard.go)
+			Listen:       d.listenAlong,                                                     // a Duplex session's backend (voiceprofile.go)
+			OnProfile:    func(p voiceprofile.Profile, err error) { d.profileRuns(label, p, err) },
 			OnEnd:        d.onSessionEnd,
 			OnOver: func(e live.Ended) {
 				if label == "speaker" && !e.Request.Phone && e.Request.Reason == "" {
@@ -265,11 +271,14 @@ func main() {
 		}
 		return h
 	}
-	apiKey := cfg.Secrets.String("OPENAI_API_KEY")
-	d.session = live.New(live.Options{APIKey: apiKey, EchoGate: cfg.Settings.EchoGate, Label: "speaker", Room: cfg.Settings.Room,
-		Realtime: liveRealtime(cfg.Settings.RealtimeModel)},
+	apiKey, geminiKey := cfg.Secrets.String("OPENAI_API_KEY"), cfg.Secrets.String("GEMINI_API_KEY")
+	d.profileChoice.Store(cfg.Settings.VoiceProfile)
+	d.callChoice.Store(cfg.Settings.CallProfile)
+	d.paceChoice.Store(cfg.Settings.VoicePace)
+	d.session = live.New(live.Options{APIKey: apiKey, EchoGate: cfg.Settings.EchoGate, EchoCancelled: audio.DotEchoCancelled, Label: "speaker", Room: cfg.Settings.Room,
+		Realtime: liveRealtime(cfg.Settings.RealtimeModel), Profile: d.voiceProfile(), GeminiKey: geminiKey},
 		hooks("speaker"), d.registry, d.speaker, d.mic)
-	d.phoneSession = live.New(live.Options{APIKey: apiKey, Label: "phone"}, hooks("phone"), d.registry, d.speaker, nil)
+	d.phoneSession = live.New(live.Options{APIKey: apiKey, Label: "phone", Profile: d.callProfile(), GeminiKey: geminiKey}, hooks("phone"), d.registry, d.speaker, nil)
 	d.registry.Add(live.EndCallTool())
 	d.addLiveTools()
 	d.setupTimers()
@@ -379,6 +388,7 @@ func (d *device) startAudio() {
 			log.Printf("[Audio] %v", err)
 			return
 		}
+		audio.SetDotEchoCancel(d.cfg.Settings.EchoCancel)
 		d.mic, _ = audio.DotMic()
 		if addr := d.cfg.Settings.BTSpeaker; addr != "" {
 			exe, _ := os.Executable()
@@ -745,7 +755,7 @@ func (d *device) command(line string) string {
 		status := fmt.Sprintf("version=%s commit=%s state=%s muted=%v volume=%d gate=%v time_synced=%v mic_peak=%d underruns=%d",
 			version, buildCommit(), d.session.State(), d.muted.Load(), vol, d.session.EchoGate(), netx.TimeSynced, d.mic.Peak(), d.speaker.Underruns())
 		if board.Dot2 {
-			status += fmt.Sprintf(" loopback_peak=%d", audio.DotLoopback()) // since the last status
+			status += fmt.Sprintf(" loopback_peak=%d echo_cancel=%s", audio.DotLoopback(), audio.DotEchoStatus()) // since the last status
 		}
 		return status
 	case "say":
@@ -844,9 +854,28 @@ func (d *device) command(line string) string {
 		return d.initiativeCommand(arg)
 	case "errors":
 		return strings.ReplaceAll(strings.TrimSpace(errorlog.Read()), "\n", "\\n")
+	case "pace":
+		return d.paceCommand(arg)
+	case "profile", "callprofile":
+		return d.profileCommand(cmd == "callprofile", arg)
 	case "gate":
 		d.session.SetEchoGate(arg == "on")
 		return fmt.Sprintf("echo gate %v", d.session.EchoGate())
+	case "aec": // the Dot's echo cancellation until the next start: aec [on|off]
+		if arg != "" {
+			audio.SetDotEchoCancel(arg == "on")
+		}
+		return "echo cancellation " + audio.DotEchoStatus()
+	case "aecrec": // aecrec [seconds]: microphone, playback and cleaned microphone for cmd/aeccheck
+		seconds, err := strconv.Atoi(cmp.Or(arg, "30"))
+		if err != nil {
+			return "error: aecrec [seconds]"
+		}
+		path := filepath.Join(d.cfg.Settings.RunDir, "aec.wav")
+		if err := audio.RecordDotEcho(path, seconds); err != nil {
+			return "error: " + err.Error()
+		}
+		return "recording to " + path
 	case "tone":
 		d.speaker.Tone(880, 150, 0.2)
 		return "ok"

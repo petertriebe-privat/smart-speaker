@@ -45,6 +45,79 @@ The brightness of the ring is a setting, not a lamp: in HA the slider "Ring brig
 
 Principle: the assistant can do everything in parallel. The conversation at the speaker and a phone call are two independent GPT Live sessions (`session`, `phoneSession`). `tell_other_conversation` passes messages between them; `speak` says something over the speaker during a call. Tools run asynchronously; `end_call` ends only the conversation it comes from.
 
+### Voice profiles
+
+A profile (`internal/voiceprofile`) names the speech model, its voice and the backend with the tools. Chosen per
+device: Home Assistant's selects "Sprachprofil" and "Sprachprofil Telefon", the browser's page, `jarvis ctl profile
+[id]` and `jarvis ctl callprofile [id]`; kept in `ha.json`, taken by the next conversation. The default is
+`gpt-live`. Own profiles, or other values for a built-in one, go into `voice_profiles` of `settings.json` or
+`device.json`:
+
+```json
+"voice_profiles": [{"id": "duplex-calm", "name": "Duplex, calm", "provider": "gemini", "model": "gemini-live-duplex-1",
+  "voice": "de-de-concierge-7", "language": "de-DE", "thinking": "low", "pace": "low", "backend": "gpt-6-luna", "effort": "low"}]
+```
+
+Google's models need `GEMINI_API_KEY`. If they do not answer within 6 s, GPT Live takes the conversation over (what was
+said meanwhile is kept) and the error log says so. Strangers on the phone, callbacks and conferences always get GPT
+Live. Push to talk keeps the Realtime API. Not on the M5 (no echo cancellation, one TLS connection) and not on the Fire
+TV (push to talk only).
+
+**The backend stays ours** with every model (`DELEGATION_MODEL`, the tools, rules and memory):
+
+| Model | How it reaches the backend |
+|---|---|
+| GPT Live | hosted delegation, the tools' calls come to the device |
+| Gemini Live 1 (`live/gemini.go`) | its one function `delegate`, run by the device (`Hooks.Delegate`) |
+| Gemini Live Duplex 1 (`live/duplex.go`) | the backend listens along (`Hooks.Listen`) and alone acts; its function `ask_house` only fetches the result |
+
+**Duplex and tools** (measured 2026-12-18, `gemini-live-duplex-1`, v1beta): it calls a declared function for what can be
+looked up or entered (weather, calendar, mail, an appointment: every time), but not for what a device has to do (lights,
+timers, music, heating: not once in this comparison, and in 1 of about 45 earlier conversations about a light), and says
+"one moment" or even "the light is on" all the same. Prompt, name and schema of the function, thinking level, voice,
+language and room noise made no difference, nor did the transport: Google's own web SDK over WebRTC in Chrome behaves
+like the WebSocket. `gemini-live-1` calls it for all of them. Google's docs recommend Duplex for natural flow and Gemini
+Live 1 for dependable tools, telephony and languages other than English. Duplex also takes no text once it runs. Therefore:
+
+- The user's words come as a transcript about 0.5 s behind. After each sentence (0.35 s after a full stop, else 1.3 s) the
+  backend gets the newest part of the conversation and acts, or answers `NONE`. One part at a time; what is said
+  meanwhile comes with the next.
+- The result is spoken into the microphone's stream, for the model only: "Hausmeldung: Licht im Wohnzimmer an." (made by
+  `TTS_MODEL`, streamed, 1.35x). The instructions tell the model about this second voice. Notices, greetings and the
+  hang-up notes take the same way. Their words are taken out of the transcript.
+- When the model has called `ask_house`, the result goes back as the function's, not as a report; a report that has not
+  been spoken yet is dropped. The call itself starts nothing the backend has heard already, so nothing runs twice.
+- A report's transcript is not the user's. The model misheard one as "Ach nein, das Licht ist an", and the backend
+  switched the light off: so what is transcribed during a report counts only if the microphone heard the user.
+- A report into the model's own sentence silences it, for 5 to 12 s with a long one (the first evening in the browser,
+  2026-12-19: "Ab sofort gibt es nur noch" … 10 s … "fundierte Antworten"). So a report over 45 bytes waits for a pause
+  of both, a short one 2.5 s at most; results are cut to whole sentences of about 180 bytes. Without a tool the backend
+  says nothing, except a question back (`ASK:`), which is void once the user has gone on: it used to join in the
+  conversation, and each remark was told up to three times. The log has what the model heard of each report.
+- The user goes first: when the microphone hears them, a report stops and is told again afterwards. Mixed, the model
+  understood neither: it lost the user's question and made an answer up.
+- A tool that takes longer than 2.5 s gets a report that there is no result yet: left without word for 4 to 10 s, the
+  model made results up in 2 of 8 conversations.
+
+Result with the real session code and a stand-in house (three voices, 45 s each: a light, the weather, the light again
+while it explains a refrigerator): 9 of 9 requests done, none claimed before; done about 2.5 s after the request, told
+about 10 s after it. GPT Live tells it after about 2 to 6 s.
+
+**Pace** ("low", "medium", "high"; the page's third choice, Home Assistant's select "Sprachtempo", `jarvis ctl pace`, kept whatever the voice; not for phone
+calls): GPT Live from 1.2 on gets it as `speech_eagerness`, how soon it answers in a pause. Duplex gets it as Google's
+instructions for how often it puts in a "mhm" and interrupts ("medium": none, the model's own way; "high" is its
+default here). Gemini Live 1 has nothing like it.
+
+**Voices.** GPT Live: `cedar` (as before), `flitz` (German), `vesper` (British), `stone` (Irish), `meridian` (North
+American); OpenAI's docs list 40. For Google's models 21 of its 87 German presets, for both models; the British ones speak German with a heavy accent and are
+gone. `devices/web/static/voices/` has a sample of each, recorded from GPT Live and Duplex themselves. Any other preset (`GET
+/v1beta/voices?type=prebuilt`) works in `voice_profiles`. Two presets listed as male sound female (`csagent-8`, `tutor-1`).
+Google allows 25 new Duplex sessions a minute (tier 2).
+
+**Comparing:** `go run ./cmd/voicecompare -profiles gpt-live,duplex-concierge-7,live1-concierge-7 -seconds 45 -out <dir>
+light.wav@1 weather.wav@8` plays the same recordings to several profiles at once and prints who said what when, with the
+tools, and writes a stereo recording of each. The models are the real, paid ones; the house is a stand-in.
+
 ### The phone features and their tools (2026-11-08)
 
 The assistant's number is the landline (SIP at the FritzBox, every Echo registers, the primary
@@ -387,6 +460,8 @@ The service loop is replaced by a deploy, but keeps running in the old version u
 /usr/local/echo-dev/jarvis/jarvis ctl say <text>    # system hint to the running conversation
 /usr/local/echo-dev/jarvis/jarvis ctl volume 40
 /usr/local/echo-dev/jarvis/jarvis ctl gate on|off   # microphone mute while the assistant speaks
+/usr/local/echo-dev/jarvis/jarvis ctl aec on|off    # Echo Dot 2: echo cancellation in software, until the next start
+/usr/local/echo-dev/jarvis/jarvis ctl aecrec 30     # Echo Dot 2: 30 s of microphone, playback and cleaned microphone as a wav
 /usr/local/echo-dev/jarvis/jarvis ctl led 0 ff0000  # one LED for calibration, 10 s
 /usr/local/echo-dev/jarvis/jarvis ctl ledtest       # red chase light from 12 o'clock clockwise
 /usr/local/echo-dev/jarvis/jarvis ctl inject <file.raw>  # 16 kHz s16le as microphone (tests, also wake word)
@@ -725,4 +800,4 @@ Google over its hosted Workspace MCP servers (#34, 2026-11-29): with a second, a
 
 Open: a test suite on the device like `tests/device/run_tests.py`; idle CPU (mainly the LED loop).
 
-**Echo Dot 2** (since 2026-10-20): the same binary; `internal/board` selects there ALSA directly instead of DSP/PulseAudio, the IS31FL3236 ring and the privacy switch. Without echo cancellation (echo gate on, no barge-in) and without Bluetooth (no `bluetooth_pair`, no phone over oFono, prompt paragraph `LIVE_ECHO_BLUETOOTH` dropped): 107 tools. Details, measurements and operation: [21-echo-dot-linux-ssh.md](../hardware/dot2/docs/21-echo-dot-linux-ssh.md#the-assistant-on-the-dot).
+**Echo Dot 2** (since 2026-10-20): the same binary; `internal/board` selects there ALSA directly instead of DSP/PulseAudio, the IS31FL3236 ring and the privacy switch. Echo cancellation in software (`echo_cancel` in `device.json`, off by default; without it echo gate on, no barge-in) and without Bluetooth (no `bluetooth_pair`, no phone over oFono, prompt paragraph `LIVE_ECHO_BLUETOOTH` dropped): 107 tools. Details, measurements and operation: [21-echo-dot-linux-ssh.md](../hardware/dot2/docs/21-echo-dot-linux-ssh.md#the-assistant-on-the-dot).

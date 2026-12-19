@@ -4,6 +4,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -49,6 +50,10 @@ type Options struct {
 	Ctx    context.Context
 	OnText func(delta string)
 	OnTool func(name string)
+	// Model instead of DELEGATION_MODEL; Room and Conversation for a spoken conversation (tools.Context).
+	Model        string
+	Room         string
+	Conversation tools.Conversation
 }
 
 // Usage: tokens of a run, summed over its rounds.
@@ -154,7 +159,8 @@ func (a *Agent) Run(task string, o Options) string {
 	if a.Context != nil {
 		instructions += a.Context()
 	}
-	ctx := tools.Context{Channel: tools.Agent, Person: o.Person, Origin: o.Origin, Record: o.Record}
+	ctx := tools.Context{Channel: tools.Agent, Person: o.Person, Origin: o.Origin, Record: o.Record,
+		Room: o.Room, Conversation: o.Conversation}
 	if o.Channel != 0 {
 		ctx.Channel = o.Channel
 	}
@@ -200,7 +206,7 @@ func (a *Agent) Run(task string, o Options) string {
 		if last {
 			input = append(input, map[string]any{"role": "developer", "content": prompts.Text("AGENT_STEP_LIMIT")})
 		}
-		body := map[string]any{"model": prompts.Text("DELEGATION_MODEL"), "instructions": instructions,
+		body := map[string]any{"model": cmp.Or(o.Model, prompts.Text("DELEGATION_MODEL")), "instructions": instructions,
 			"tools": toolList, "input": input}
 		if last {
 			body["tool_choice"] = "none"

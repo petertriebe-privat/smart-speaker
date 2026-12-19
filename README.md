@@ -59,7 +59,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   runs without GPT Live; only the rest goes to GPT Live, with the recording. GPT Live connects
   ahead meanwhile, without audio. A promise to look something up that nothing followed is
   reminded, and the conversation waits for it instead of ending after 10 s.
-- Full-duplex speech with GPT Live, interruptible *(Echo: the DSP's echo cancellation; the M5 mutes
+- Full-duplex speech with GPT Live, interruptible *(Echo: the DSP's echo cancellation; Echo Dot 2: in
+  software, `echo_cancel`, off by default; the M5 mutes
   its microphone while it speaks)*; a backend model with the tools behind it.
 - Persona with adjustable cheekiness per person, child-friendly for children; name (`ASSISTANT_NAME`), voice and
   language from [shared/prompts](shared/prompts/).
@@ -279,6 +280,10 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   passkey; a new device needs a code sent to the owner. Doors, the alarm, calls, messages to others and
   changes to the household's setup wait for a click that shows what will happen. What was written goes to the shared memory
   ([devices/web](devices/web/README.md)).
+- Voice profiles *(Echo, Browser)*: GPT Live, Google's Gemini Live 1 or Gemini Live Duplex 1 (it listens while it
+  talks, puts in a "mhm" and interrupts), each with its backend, several voices (samples on the browser's page) and a pace
+  (how soon it answers or chimes in); chosen there or in Home Assistant, for phone calls on their own, from the next conversation on.
+  When Google cannot be reached, GPT Live answers.
 - The Echo's ring as a music display *(Echo)*.
 
 ### Household and rights

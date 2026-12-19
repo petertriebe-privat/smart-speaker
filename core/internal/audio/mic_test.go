@@ -44,3 +44,32 @@ func TestUpsamplerChunksMatchWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestDownsampler(t *testing.T) {
+	in := make([]int16, 2400)
+	for i := range in {
+		in[i] = int16(i * 4)
+	}
+	var whole, parts Downsampler
+	want := whole.Process(in, nil)
+	if len(want) != 1600 {
+		t.Fatalf("%d samples, want 1600", len(want))
+	}
+	for i := 2; i < len(want); i++ { // a ramp stays a ramp
+		if step := want[i] - want[i-1]; step != 6 {
+			t.Fatalf("step %d at %d, want 6", step, i)
+		}
+	}
+	var got []int16
+	for i := 0; i < len(in); i += 7 {
+		got = parts.Process(in[i:min(i+7, len(in))], got)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("in pieces %d samples, whole %d", len(got), len(want))
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Fatalf("in pieces %d at %d, whole %d", got[i], i, want[i])
+		}
+	}
+}

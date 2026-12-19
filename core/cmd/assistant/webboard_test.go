@@ -8,6 +8,7 @@ import (
 	"echo-assistant/internal/people"
 	"echo-assistant/internal/store"
 	"echo-assistant/internal/tools"
+	"echo-assistant/internal/voiceprofile"
 	"echo-assistant/internal/webchat"
 )
 
@@ -56,6 +57,42 @@ func TestWebKey(t *testing.T) {
 	d.webGone()
 	if d.web.open() || d.web.talking() != "" {
 		t.Error("the gateway is gone, the person is still there")
+	}
+}
+
+func TestSetProfile(t *testing.T) {
+	dir := t.TempDir()
+	d := &device{cfg: &config.Config{Settings: config.Settings{StateDir: dir}},
+		session:      live.New(live.Options{}, live.Hooks{}, &tools.Registry{}, nil, nil),
+		phoneSession: live.New(live.Options{}, live.Hooks{}, &tools.Registry{}, nil, nil)}
+	if id := d.voiceProfile().ID; id != voiceprofile.Default {
+		t.Errorf("nothing chosen: %s", id)
+	}
+	d.webKey("profile duplex-tutor-5")
+	d.webKey("profile unknown")
+	d.webKey("pace low")
+	d.webKey("pace fast")
+	for _, e := range d.profileEntities() {
+		if e.Key == "voice_pace" {
+			if s := e.State(); s != "Zurückhaltend" {
+				t.Errorf("Home Assistant shows %q", s)
+			}
+			e.Command("Lebhaft")
+			if p := d.voiceProfile().Pace; p != "high" {
+				t.Errorf("set by Home Assistant: %q", p)
+			}
+			e.Command("Zurückhaltend")
+		}
+	}
+	if p := d.voiceProfile(); p.Pace != "low" || d.callProfile().Pace != "" {
+		t.Errorf("pace %q, phone %q", p.Pace, d.callProfile().Pace)
+	}
+	d.setProfile(true, "Gemini Live: Berater, ruhig und besonnen") // Home Assistant sends the name
+	if v, c := d.voiceProfile().ID, d.callProfile().ID; v != "duplex-tutor-5" || c != "live1-advisor-11" {
+		t.Errorf("speaker %s, phone %s", v, c)
+	}
+	if v := config.LoadHA(dir); v.VoiceProfile != "duplex-tutor-5" || v.VoicePace != "low" || v.CallProfile != "live1-advisor-11" {
+		t.Errorf("kept: %+v", v)
 	}
 }
 

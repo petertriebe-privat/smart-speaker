@@ -53,11 +53,16 @@ func (s *Session) read(ctx context.Context, conn *websocket.Conn) {
 				s.finish()
 			case Idle:
 			default:
+				if g := s.gem.Load(); g != nil && s.geminiResume(ctx, g, conn, err) {
+					return
+				}
 				s.fail("Verbindung getrennt: " + err.Error())
 			}
 			return
 		}
-		if s.realtime() {
+		if g := s.gem.Load(); g != nil {
+			s.geminiEvent(g, data)
+		} else if s.realtime() {
 			s.rtEvent(data)
 		} else {
 			s.onEvent(data)
@@ -202,6 +207,10 @@ func (s *Session) onAudio(b64 string) {
 func (s *Session) play(pcm []int16) {
 	if s.barging() {
 		return // interrupted: what GPT Live still sends of the old answer (bargein.go)
+	}
+	if g := s.gem.Load(); g != nil {
+		g.queue(pcm)
+		return
 	}
 	// GPT Live paces audio in real time and streams silence too: while the backlog is too long,
 	// silent packets are dropped so the voice catches up in the next pause.

@@ -4,6 +4,7 @@ package config
 
 import (
 	"echo-assistant/internal/prompts"
+	"echo-assistant/internal/voiceprofile"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -31,7 +32,10 @@ type Settings struct {
 	StateDir  string `json:"state_dir"`  // persistent data (memory, usage)
 	RunDir    string `json:"run_dir"`    // RAM: control socket, logs
 	EchoGate  bool   `json:"echo_gate"`  // mute the microphone while the assistant speaks (no barge-in)
-	Primary   bool   `json:"primary"`    // the household's assistant: backups, archive, pollers, phone; true only in one Echo's device.json
+	// EchoCancel: the Echo Dot 2 takes its own sound out of its microphone in software (package
+	// aec); while that works the echo gate stays open. Unused on the Echo Gen 1 (its DSP does it).
+	EchoCancel bool `json:"echo_cancel"`
+	Primary    bool `json:"primary"` // the household's assistant: backups, archive, pollers, phone; true only in one Echo's device.json
 	// SpotifyName: the Echo's name as a Spotify Connect speaker (librespot); "" = no speaker.
 	SpotifyName string `json:"spotify_name"`
 	// VoicePeak: microphone peak that counts as the user speaking (the DSP's output is quieter
@@ -64,6 +68,13 @@ type Settings struct {
 	// TV: PTTModel by default, or another of RealtimeModels); SpeechToText = speech to text and
 	// back; "" = GPT Live. HA's select can change it.
 	RealtimeModel string `json:"realtime_model"`
+	// VoiceProfile and CallProfile: the speech model, voice and backend of the conversations at the
+	// speaker and on the phone, the id of one of the profiles ("" = GPT Live). VoiceProfiles: more
+	// of them, or other values for a built-in one (internal/voiceprofile).
+	VoiceProfile  string                 `json:"voice_profile"`
+	VoicePace     string                 `json:"voice_pace"` // at the speaker: low, medium, high; "" = the profile's
+	CallProfile   string                 `json:"call_profile"`
+	VoiceProfiles []voiceprofile.Profile `json:"voice_profiles"`
 	// FireTVAlexa: on the Fire TV keep Alexa's voice app (the remote's key opens Alexa); false =
 	// The assistant switches it off at every start, Fire OS switches it on again after a restart
 	// (cmd/assistant/tvkeep.go).
@@ -135,6 +146,9 @@ type HAValues struct {
 	Night           *bool   `json:"night,omitempty"`
 	NightVolume     int     `json:"night_volume,omitempty"`
 	RealtimeModel   *string `json:"realtime_model,omitempty"` // "" = GPT Live (the Fire TV's select)
+	VoiceProfile    string  `json:"voice_profile,omitempty"`
+	VoicePace       string  `json:"voice_pace,omitempty"` // low, medium, high; "" = the profile's
+	CallProfile     string  `json:"call_profile,omitempty"`
 }
 
 // LoadHA reads ha.json (empty values when there is none).

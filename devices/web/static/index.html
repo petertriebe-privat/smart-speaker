@@ -80,6 +80,12 @@
     <button id="voice-close" class="icon" type="button" aria-label="Sprechen beenden">
       <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div id="hud"></div>
+    <div id="profile" role="group" aria-label="Sprachmodell und Stimme" hidden>
+      <select id="engine" aria-label="Sprachmodell"></select>
+      <span id="voices"><select id="voice-name" aria-label="Stimme"></select>
+        <button id="sample" type="button" aria-pressed="false">Probe hören</button></span>
+      <select id="pace" aria-label="Tempo"></select>
+    </div>
     <p id="voice-note" role="status" hidden></p>
   </aside>
 </div>

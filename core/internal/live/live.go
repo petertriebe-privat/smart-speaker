@@ -3,6 +3,7 @@
 package live
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -23,6 +24,7 @@ import (
 	"echo-assistant/internal/textutil"
 	"echo-assistant/internal/tools"
 	"echo-assistant/internal/transcript"
+	"echo-assistant/internal/voiceprofile"
 )
 
 type State int
@@ -39,8 +41,9 @@ func (s State) String() string {
 	return [...]string{"idle", "connecting", "starting", "live", "closing"}[s]
 }
 
+var liveURL = "wss://api.openai.com/v1/live/sessions"
+
 const (
-	liveURL    = "wss://api.openai.com/v1/live/sessions"
 	micChunk   = audio.SpeakerRate / 25 // 40 ms per append event
 	maxPreroll = 15 * audio.SpeakerRate // recorded while connecting
 	// of a preroll without voice: the last 2 s (0.5 s lost a quiet "spiel meine Musik", 20.10.2026)
@@ -194,7 +197,13 @@ type Hooks struct {
 	OnWords func(user bool, line string) // the current line as it grows (captions on a TV)
 	// Delegate runs the backend for a Realtime session (GPT Live delegates itself): the task with
 	// the backend instructions and every tool; thread keeps the backend's conversation.
-	Delegate     func(req Request, task string, thread *string) string
+	Delegate func(req Request, task string, thread *string) string
+	// Listen: gemini-live-duplex-1 cannot call the backend itself: it listens along (duplex.go).
+	// heard is the newest part of the conversation; onTool is told each tool before it runs. The
+	// result for the user, or "NONE" when they asked for nothing.
+	Listen func(req Request, heard string, thread *string, onTool func(name string)) string
+	// OnProfile: the conversation runs with this profile; err: the chosen one could not be reached.
+	OnProfile    func(p voiceprofile.Profile, err error)
 	Instructions func(Request) string           // persona + instructions + context for GPT Live
 	Backend      func(Request) string           // instructions of the delegation backend
 	OnEnd        func(Ended)                    // after the session (memory), in its own goroutine
@@ -229,12 +238,18 @@ type Hooks struct {
 
 type Options struct {
 	APIKey   string
-	EchoGate bool   // at start: mute the microphone while the assistant is audible (SetEchoGate changes it)
-	Label    string // "speaker" or "phone": several sessions run side by side
-	Room     string // the speaker's room (tools.Context.Room); "" for the phone
+	EchoGate bool // at start: mute the microphone while the assistant is audible (SetEchoGate changes it)
+	// EchoCancelled: the echo is taken out of the microphone right now, the gate stays open; nil = never.
+	EchoCancelled func() bool
+	Label         string // "speaker" or "phone": several sessions run side by side
+	Room          string // the speaker's room (tools.Context.Room); "" for the phone
 	// Realtime: a Realtime model instead of GPT Live (realtime.go), for push to talk; "" = GPT Live.
 	// SetRealtime changes it for the next session.
 	Realtime string
+	// Profile: the speech model and voice (SetProfile changes them for the next session); the zero
+	// value is GPT Live. GeminiKey: for the profiles of Google's models.
+	Profile   voiceprofile.Profile
+	GeminiKey string
 }
 
 // EndSoon: end_call: hang up once the assistant is quiet (GPT Live decided it is over).
@@ -372,7 +387,9 @@ type Session struct {
 	realtimeNext                                    string      // SetRealtime: for the next session
 	realtimeSet                                     bool
 	notices                                         []notice
-	checked                                         time.Time // lastActivity the end check last ran for
+	profile, profileNext                            voiceprofile.Profile   // SetProfile
+	gem                                             atomic.Pointer[gemini] // a session with Google's model (gemini.go), else nil
+	checked                                         time.Time              // lastActivity the end check last ran for
 	checkedAt                                       time.Time
 	checks                                          int
 	sendMu                                          sync.Mutex
@@ -384,7 +401,7 @@ type Session struct {
 
 func New(opts Options, hooks Hooks, registry *tools.Registry, speaker *audio.Speaker, mic *audio.Mic) *Session {
 	s := &Session{opts: opts, hooks: hooks, tools: registry, speaker: speaker, mic: mic,
-		words: transcript.New(), ended: &endCheck{}}
+		words: transcript.New(), ended: &endCheck{}, profileNext: opts.Profile}
 	s.echoGate.Store(opts.EchoGate)
 	if hooks.OnWords != nil {
 		s.words.OnLine = func(sp transcript.Speaker, text string) { hooks.OnWords(sp == transcript.User, text) }
@@ -400,6 +417,11 @@ func New(opts Options, hooks Hooks, registry *tools.Registry, speaker *audio.Spe
 func (s *Session) SetEchoGate(on bool) { s.echoGate.Store(on) }
 func (s *Session) EchoGate() bool      { return s.echoGate.Load() }
 
+// gateClosed: the microphone would hear the assistant now.
+func (s *Session) gateClosed() bool {
+	return s.echoGate.Load() && (s.opts.EchoCancelled == nil || !s.opts.EchoCancelled()) && s.out().Speaking(echoTail)
+}
+
 // SetPaused holds the conversation without ending it: the model hears nothing more (FeedLine
 // drops the audio), says nothing more (what he had begun is dropped) and none of the timers that
 // end a conversation run - the silence is wanted. Used while someone at home takes part in a
@@ -411,7 +433,7 @@ func (s *Session) SetPaused(on bool) {
 	}
 	// Pausing is a phone thing: drop what he had begun to say on the line.
 	if r := s.current.Load(); on && r != nil && r.Phone && r.Line != nil {
-		r.Line.Flush()
+		s.silenceOutput()
 	}
 	s.mu.Lock()
 	s.lastActivity = time.Now() // the timers start from here, not from the pause
@@ -538,6 +560,7 @@ func (s *Session) Start(req Request) bool {
 		return false
 	}
 	s.applyRealtimeLocked() // GPT Live or a Realtime model (realtime.go)
+	s.profile = s.profileNext
 	if !netx.TimeSynced {
 		log.Print("[Live] clock not set yet, TLS would fail")
 	}
@@ -596,6 +619,39 @@ func (s *Session) Start(req Request) bool {
 }
 
 func (s *Session) connect(ctx context.Context) {
+	s.mu.Lock()
+	profile, req := s.profile, s.req
+	s.mu.Unlock()
+	if s.geminiFits(profile, req) {
+		started := time.Now()
+		conn, g, err := s.geminiConnect(ctx, profile, req)
+		if ctx.Err() != nil { // closed while connecting
+			if conn != nil {
+				conn.CloseNow()
+			}
+			return
+		}
+		if err == nil {
+			log.Printf("[Live] connected to %s, %s in %d ms", profile.Model, profile.Voice, time.Since(started).Milliseconds())
+			s.gem.Store(g)
+			if _, ok := s.connected(conn); !ok {
+				s.gem.CompareAndSwap(g, nil)
+				g.stop()
+				return
+			}
+			s.told(profile, nil)
+			s.geminiRun(g)
+			s.read(ctx, conn)
+			return
+		}
+		log.Printf("[Live] %s cannot be reached, GPT Live takes over: %v", profile.Model, err)
+		s.told(voiceprofile.Profile{ID: voiceprofile.Default, Provider: voiceprofile.OpenAI}, err)
+	} else if !s.realtime() {
+		if profile.Provider == voiceprofile.Gemini { // a stranger, a conference (geminiFits)
+			profile = voiceprofile.Profile{ID: voiceprofile.Default, Provider: voiceprofile.OpenAI}
+		}
+		s.told(profile, nil)
+	}
 	dialCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	header := http.Header{}
@@ -616,16 +672,10 @@ func (s *Session) connect(ctx context.Context) {
 	}
 	conn.SetReadLimit(16 << 20) // session.started echoes the whole configuration
 	log.Printf("[Live] connected in %d ms", time.Since(started).Milliseconds())
-	s.mu.Lock()
-	if s.state != Connecting {
-		s.mu.Unlock()
-		conn.Close(websocket.StatusNormalClosure, "")
+	req, ok := s.connected(conn)
+	if !ok {
 		return
 	}
-	s.conn = conn
-	s.setStateLocked(Starting)
-	req := s.req
-	s.mu.Unlock()
 	if s.realtime() {
 		s.rtStart(req)
 	} else {
@@ -634,28 +684,63 @@ func (s *Session) connect(ctx context.Context) {
 	go s.read(ctx, conn)
 }
 
+// connected: the connection is the session's from now on; false = the session is over already.
+func (s *Session) connected(conn *websocket.Conn) (Request, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state != Connecting {
+		go conn.Close(websocket.StatusNormalClosure, "")
+		return Request{}, false
+	}
+	s.conn = conn
+	s.setStateLocked(Starting)
+	return s.req, true
+}
+
+// told keeps the profile that really runs (the fallback, GPT Live for a stranger).
+func (s *Session) told(p voiceprofile.Profile, err error) {
+	s.mu.Lock()
+	s.profile = p
+	s.mu.Unlock()
+	if s.hooks.OnProfile != nil {
+		go s.hooks.OnProfile(p, err)
+	}
+}
+
+// silenceOutput: what was about to be said is dropped.
+func (s *Session) silenceOutput() {
+	if g := s.gem.Load(); g != nil {
+		g.drop()
+	}
+	s.out().Flush()
+}
+
 func (s *Session) sendSessionStart(req Request) {
+	p := s.Profile()
 	session := map[string]any{
-		"model":        prompts.Text("LIVE_MODEL"),
+		"model":        cmp.Or(p.Model, prompts.Text("LIVE_MODEL")),
 		"instructions": s.hooks.Instructions(req),
 		"audio": map[string]any{
 			"format": map[string]any{"type": "audio/pcm", "rate": audio.SpeakerRate},
-			"output": map[string]any{"voice": prompts.Text("LIVE_VOICE")},
+			"output": map[string]any{"voice": cmp.Or(p.Voice, prompts.Text("LIVE_VOICE"))},
 		},
 		"delegation": map[string]any{
 			"type": "responses",
 			"responses": map[string]any{
-				"model":               prompts.Text("DELEGATION_MODEL"),
+				"model":               cmp.Or(p.Backend, prompts.Text("DELEGATION_MODEL")),
 				"instructions":        s.hooks.Backend(req),
 				"tools":               s.tools.Describe(tools.Context{Channel: req.Channel(), Person: req.Person, Origin: req.Origin()}),
 				"parallel_tool_calls": false, // each result goes back with response.create at once
 				// Without these the backend thought for 8-9 s per response: "Welches Lied läuft
 				// gerade?" took ~20 s (two responses around one tool call, 16.10.2026). GPT Live
 				// phrases the result itself, so a short one is enough.
-				"reasoning": map[string]any{"effort": delegationEffort},
+				"reasoning": map[string]any{"effort": cmp.Or(p.Effort, delegationEffort)},
 				"text":      map[string]any{"verbosity": "low"},
 			},
 		},
+	}
+	if p.Pace != "" {
+		session["speech_eagerness"] = p.Pace // gpt-live-1.2 and later
 	}
 	if s.hooks.Triggers != nil && !req.Phone && prompts.Bool("LIVE_DECISION_TRIGGERS", true) {
 		session["triggers"] = s.hooks.Triggers
@@ -664,6 +749,10 @@ func (s *Session) sendSessionStart(req Request) {
 }
 
 func (s *Session) send(event any) bool {
+	if g := s.gem.Load(); g != nil {
+		s.geminiOut(g, event)
+		return true
+	}
 	if s.realtime() && s.rtOut(event) {
 		return true
 	}
@@ -792,7 +881,7 @@ func (s *Session) feedLocked(pcm []int16) {
 	// The clip mutes the microphone for GPT Live too: the DSP does not cancel it fully, GPT Live
 	// heard "Yeah, sir" and answered its own "Ja, Sir?" with "Was kann ich für Sie tun?" before
 	// the user's question (18.10.2026). It only plays when the user is quiet anyway.
-	gated := acking || s.echoGate.Load() && s.out().Speaking(echoTail)
+	gated := acking || s.gateClosed()
 	start := len(s.pending)
 	// The clip's frames are left out, not sent as zeros: the clip now plays while the session
 	// connects, and its 2-3 s of digital silence at the start made GPT Live transcribe "Ja" from
@@ -874,6 +963,10 @@ func (s *Session) micSender() {
 }
 
 func (s *Session) sendMic(pcm []int16) {
+	if g := s.gem.Load(); g != nil {
+		s.geminiMic(g, pcm)
+		return
+	}
 	if s.realtime() {
 		s.rtAudio(pcm)
 		return
@@ -912,7 +1005,7 @@ func (s *Session) Close() {
 // wake word louder and answers (peers.go); this one has not said anything yet.
 func (s *Session) Abandon() {
 	log.Print("[Live] abandoned: another device answers")
-	s.out().Flush()
+	s.silenceOutput()
 	s.finish()
 }
 
@@ -924,7 +1017,7 @@ func (s *Session) fail(message string) {
 	if !s.Open() {
 		return
 	}
-	s.out().Flush()
+	s.silenceOutput()
 	if !s.Request().Phone { // beeps at home only: on the phone the caller hears the line
 		s.speaker.Tone(220, 300, 0.2)
 	}
@@ -951,6 +1044,9 @@ func (s *Session) finish() {
 	s.notices = nil
 	s.setStateLocked(Idle)
 	s.mu.Unlock()
+	if g := s.gem.Swap(nil); g != nil {
+		g.stop()
+	}
 	if conn != nil {
 		conn.Close(websocket.StatusNormalClosure, "")
 	}

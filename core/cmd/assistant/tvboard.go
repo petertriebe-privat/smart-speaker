@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"log"
 	"os"
 	"os/signal"
@@ -53,8 +54,17 @@ func (d *device) delegate(req live.Request, task string, thread *string) string 
 	if d.svc.agent == nil {
 		return "Error: no backend"
 	}
-	return d.svc.agent.Run(task, agent.Options{Instructions: d.backendInstructions(req), Thread: thread,
-		Person: req.Person, Origin: req.Origin(), Effort: "low", Channel: tools.Voice})
+	return d.svc.agent.Run(task, d.delegateOptions(req, thread))
+}
+
+func (d *device) delegateOptions(req live.Request, thread *string) agent.Options {
+	session, room := d.session, d.cfg.Settings.Room
+	if req.Phone {
+		session, room = d.phoneSession, ""
+	}
+	p := session.Profile()
+	return agent.Options{Instructions: d.backendInstructions(req), Thread: thread, Person: req.Person, Origin: req.Origin(),
+		Model: p.Backend, Effort: cmp.Or(p.Effort, "low"), Channel: tools.Voice, Room: room, Conversation: session}
 }
 
 // The protocol of the conversation, chosen in Home Assistant on the Fire TV (for comparing; the

@@ -1,0 +1,156 @@
+// Package voiceprofile: which speech model talks, with which voice, and which backend works for it.
+// A profile is chosen per device (the browser's page, Home Assistant, ctl profile) and holds from
+// the next conversation on.
+package voiceprofile
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+)
+
+const (
+	OpenAI = "openai" // GPT Live
+	Gemini = "gemini" // Google's Live Interactions API
+
+	// DuplexModel listens while it talks; it calls tools for some requests only (live/duplex.go).
+	DuplexModel = "gemini-live-duplex-1"
+	Live1Model  = "gemini-live-1"
+
+	// Default is the profile of a device nothing was chosen for, and the fallback.
+	Default = "gpt-live"
+)
+
+// Profile: empty fields take the defaults of devices/atoms3r/include/config.h (LIVE_MODEL,
+// LIVE_VOICE, DELEGATION_MODEL, DELEGATION_EFFORT).
+type Profile struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"` // as the page and Home Assistant show it
+	Provider string `json:"provider"`
+	Model    string `json:"model,omitempty"`
+	Voice    string `json:"voice,omitempty"`
+	Language string `json:"language,omitempty"` // Gemini: "de-DE"
+	Thinking string `json:"thinking,omitempty"` // Gemini: low, medium, high
+	// Pace: "low", "medium" or "high". GPT Live: how soon it answers in a pause (speech_eagerness);
+	// Duplex 1: how often it puts in a "mhm" or interrupts. Gemini Live 1 has nothing like it.
+	Pace    string `json:"pace,omitempty"`
+	Backend string `json:"backend,omitempty"` // the model with the tools
+	Effort  string `json:"effort,omitempty"`  // its reasoning
+}
+
+// Duplex: the model talks and listens at once; the backend listens along.
+func (p Profile) Duplex() bool { return p.Provider == Gemini && p.Model == DuplexModel }
+
+// Paces: the values of Pace.
+var Paces = []string{"low", "medium", "high"}
+
+// WithPace: the pace the user chose, "" = the profile's own; "" back = the model has none.
+func (p Profile) WithPace(pace string) Profile {
+	switch {
+	case p.Provider == Gemini && !p.Duplex():
+		p.Pace = ""
+	case slices.Contains(Paces, pace):
+		p.Pace = pace
+	case p.Pace == "":
+		p.Pace = "medium"
+	}
+	return p
+}
+
+// Engine: the speech model as the page names it.
+func (p Profile) Engine() string {
+	switch {
+	case p.Duplex():
+		return "Gemini Duplex"
+	case p.Provider == Gemini:
+		return "Gemini Live"
+	}
+	return "GPT Live"
+}
+
+// VoiceName: the name without its model.
+func (p Profile) VoiceName() string {
+	if _, voice, ok := strings.Cut(p.Name, ": "); ok {
+		return voice
+	}
+	return p.Name
+}
+
+// voices: Google's presets whose own language is German, the deepest first (measured from what
+// Duplex 1 says with them; devices/web/static/voices has it as samples). The British ones speak
+// German with a heavy accent. GET /v1beta/voices?type=prebuilt lists all.
+var voices = []struct{ id, name string }{
+	{"concierge-7", "Butler, tief und entspannt"},
+	{"csagent-5", "Älterer Herr, tief und vertraulich"},
+	{"storyteller-7", "Philosoph, tief und nachdenklich"},
+	{"storyteller-5", "Naturfilm, tief und sachlich"},
+	{"tutor-6", "Professor, ruhig und nahbar"},
+	{"techagent-3", "Techniker, gelassen"},
+	{"tutor-5", "Professor, klar und bestimmt"},
+	{"advisor-10", "Arzt, klar und freundlich"},
+	{"advisor-4", "Anwalt, selbstbewusst"},
+	{"assistant-9", "Assistent, klar und höflich"},
+	{"concierge-5", "Concierge, kühl und souverän"},
+	{"assistant-6", "Filmstimme, sonor"},
+	{"storyteller-8", "Naturfilm, volltönend"},
+	{"advisor-6", "Anwalt, warm und vornehm"},
+	{"concierge-10", "Concierge, präzise"},
+	{"advisor-11", "Berater, ruhig und besonnen"},
+	{"storyteller-2", "Erzähler, hell und klar"},
+	{"assistant-4", "Frau, warm mit trockenem Humor"},
+	{"advisor-5", "Frau, samtig und ruhig"},
+	{"storyteller-6", "Frau, volltönend und sanft"},
+	{"advisor-1", "Frau, sachlich und direkt"},
+}
+
+var builtin = func() []Profile {
+	list := []Profile{{ID: Default, Name: "GPT Live: Cedar, bisher", Provider: OpenAI}}
+	for _, v := range []struct{ id, name string }{
+		{"flitz", "Flitz, deutsch"}, {"vesper", "Vesper, britisch"}, {"stone", "Stone, irisch"}, {"meridian", "Meridian, amerikanisch"},
+	} {
+		list = append(list, Profile{ID: "gpt-live-" + v.id, Name: "GPT Live: " + v.name, Provider: OpenAI, Voice: v.id})
+	}
+	for _, v := range voices {
+		list = append(list, Profile{ID: "duplex-" + v.id, Name: "Duplex: " + v.name, Provider: Gemini, Model: DuplexModel,
+			Voice: "de-de-" + v.id, Language: "de-DE", Thinking: "low", Pace: "high"})
+	}
+	for _, v := range voices {
+		list = append(list, Profile{ID: "live1-" + v.id, Name: "Gemini Live: " + v.name, Provider: Gemini, Model: Live1Model,
+			Voice: "de-de-" + v.id, Language: "de-DE", Thinking: "low"})
+	}
+	return list
+}()
+
+// List: the built-in profiles with the device's own (settings voice_profiles): one with the same id
+// replaces it, others follow. Incomplete ones are left out.
+func List(own []Profile) []Profile {
+	list := slices.Clone(builtin)
+	for _, p := range own {
+		p.Provider = cmp.Or(p.Provider, OpenAI)
+		p.Name = cmp.Or(p.Name, p.ID)
+		if p.ID == "" || p.Provider != OpenAI && p.Provider != Gemini || p.Provider == Gemini && (p.Model == "" || p.Voice == "") {
+			continue
+		}
+		if i := slices.IndexFunc(list, func(q Profile) bool { return q.ID == p.ID }); i >= 0 {
+			list[i] = p
+		} else {
+			list = append(list, p)
+		}
+	}
+	return list
+}
+
+// Find by id or name; the default profile and false when there is none.
+func Find(list []Profile, key string) (Profile, bool) {
+	for _, p := range list {
+		if key != "" && (p.ID == key || p.Name == key) {
+			return p, true
+		}
+	}
+	for _, p := range list {
+		if p.ID == Default {
+			return p, false
+		}
+	}
+	return builtin[0], false
+}

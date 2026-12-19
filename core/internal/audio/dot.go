@@ -17,8 +17,8 @@ import (
 // himself (devices/echo/hardware/dot2/docs/21-echo-dot-linux-ssh.md). One playback loop mixes every stream (his voice,
 // the music) into the DAC's 48 kHz stereo and never stops: silence in between keeps the
 // amplifier on, and gating it clicks (EchoMuse). One capture loop takes the centre microphone of
-// the ADCs' nine channels. There is no echo cancellation: the echo gate keeps the assistant from
-// hearing himself.
+// the ADCs' nine channels. The echo cancellation is dotaec.go's; without it the echo gate keeps the
+// assistant from hearing itself.
 const (
 	dotCard      = 0
 	dotPlayback  = 23 // TLV320DAC3203
@@ -89,6 +89,7 @@ type dotAudio struct {
 	written atomic.Uint64     // samples written to mic so far
 	loop    atomic.Int32      // peak of the playback loopback since DotLoopback last read it
 	bt      atomic.Pointer[dotBT]
+	echo    dotEcho
 }
 
 var dot *dotAudio
@@ -132,6 +133,7 @@ func StartDot(micGainDB, speakerGainDB float64) error {
 		return err
 	}
 	d := &dotAudio{gain: math.Pow(10, micGainDB/20)}
+	d.echo.delayMs.Store(-1)
 	dot = d
 	go d.play(pb)
 	go d.capture(cp)
@@ -164,7 +166,12 @@ func (d *dotAudio) play(pb *alsa.PCM) {
 		for i, v := range acc {
 			binary.LittleEndian.PutUint16(out[i*2:], uint16(clip16(v)))
 		}
-		if bt := d.bt.Load(); bt != nil && bt.send(out) {
+		bt := d.bt.Load()
+		viaBT := bt != nil && bt.send(out)
+		if d.echo.on.Load() {
+			d.echo.put(acc, viaBT)
+		}
+		if viaBT {
 			clear(out) // the Bluetooth speaker plays it; the DAC keeps the pace
 		}
 		if err := pb.Write(out); err != nil {
@@ -182,6 +189,7 @@ func (d *dotAudio) capture(cp *alsa.PCM) {
 	const frame = dotChannels * 3
 	buf := make([]byte, dotInPeriod*frame)
 	var x1, y1 float64 // DC blocker
+	d.echo.mic, d.echo.playing, d.echo.out = make([]float32, dotInPeriod), make([]float32, dotInPeriod), make([]float32, dotInPeriod)
 	xruns := 0
 	for {
 		if err := cp.Read(buf); err != nil {
@@ -200,8 +208,18 @@ func (d *dotAudio) capture(cp *alsa.PCM) {
 			x := float64(s24(buf[o+dotCentre*3:])) / 256 * d.gain
 			y := x - x1 + 0.995*y1
 			x1, y1 = x, y
-			d.mic[(n+uint64(f))%dotMicRing] = int16(clip16(int32(y)))
+			d.echo.mic[f] = float32(y / 32768)
 			loop = max(loop, abs(int(s24(buf[o+dotLoopback*3:])>>8)))
+		}
+		heard := d.echo.mic
+		if d.echo.on.Load() {
+			bt := d.bt.Load()
+			heard = d.echo.clean(bt != nil && bt.active.Load(), cp.Xruns)
+		} else {
+			d.echo.stop()
+		}
+		for f, v := range heard {
+			d.mic[(n+uint64(f))%dotMicRing] = clip16(int32(v * 32768))
 		}
 		d.written.Store(n + dotInPeriod)
 		for old := d.loop.Load(); int32(loop) > old && !d.loop.CompareAndSwap(old, int32(loop)); old = d.loop.Load() {
@@ -327,3 +345,23 @@ func (s *dotStream) mix(acc []int32) {
 }
 
 func lerp(a, b int16, f float64) int32 { return int32(float64(a) + (float64(b)-float64(a))*f) }
+
+// lowPass45: a windowed sinc of 45 taps; cutoff as a part of the sampling rate.
+func lowPass45(cutoff float64) [45]float32 {
+	var taps [45]float64
+	var out [45]float32
+	sum := 0.0
+	for i := range taps {
+		x := float64(i - len(taps)/2)
+		v := 2 * cutoff
+		if x != 0 {
+			v = math.Sin(2*math.Pi*cutoff*x) / (math.Pi * x)
+		}
+		taps[i] = v * (0.54 - 0.46*math.Cos(2*math.Pi*float64(i)/float64(len(taps)-1)))
+		sum += taps[i]
+	}
+	for i, v := range taps {
+		out[i] = float32(v / sum)
+	}
+	return out
+}

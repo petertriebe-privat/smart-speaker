@@ -88,7 +88,7 @@ State 2026-10-20. One binary for all Echos: `internal/board` detects the Dot by 
 | Audio | DSP chain, PulseAudio, `pacat` | `internal/alsa`: ALSA ioctls directly in Go (32-bit ARM structures), `internal/audio/dot.go` |
 | Playback | PulseAudio mixes voice and music | own mixing loop, `hw:0,23`, 48 kHz stereo, 4 x 20 ms; runs continuously (silence in between, otherwise the amplifier clicks) |
 | Microphone | DSP output `BMicsOut` (beamforming, AEC) | `hw:0,24`, 16 kHz, S24_3LE, 9 channels: channel 6 (centre), DC blocker, software gain `mic_gain_db` (default 6) |
-| Echo | DSP echo cancellation | **none**: echo gate on (`echo_gate`), no barge-in while the assistant speaks |
+| Echo | DSP echo cancellation | in software (`internal/aec`, `echo_cancel`, off by default), see [below](#echo-cancellation-in-software); without it echo gate on (`echo_gate`), no barge-in while the assistant speaks |
 | LED ring | 4 x LP5523 over I²C | IS31FL3236, sysfs `frame` (36 channels as hex) |
 | Buttons | gpio-keys, rotary ring | Action button and volume +/- (each ±10 %) through evdev; mute through `privacy_state` (the hardware cuts the microphones itself) |
 | Bluetooth | yes (phone, pairing) | **not yet**: The chip is there, the kernel has the MediaTek driver (`CONFIG_MTK_COMBO_BT=y`, `/dev/stpbt` = raw HCI as under Fire OS/Bluedroid), but no BlueZ (`CONFIG_BT` missing, no `/sys/class/bluetooth`). Usable only with an own userspace stack over `/dev/stpbt`. Until then the tools and the prompt paragraph `LIVE_ECHO_BLUETOOTH` are missing |
@@ -98,7 +98,7 @@ Mixer values at start (DAPM paths are otherwise unpowered): speaker path and spe
 Measured on 2026-10-20:
 
 - Test tone -20 dBFS: microphones +35 dB above room level (about -68 dBFS), loopback 7/8 bit-exact the playback signal. Without an ear at the device, this allows checking whether the DAC plays: `ctl status` shows `loopback_peak` on the Dot (maximum since the last status); ready tone at volume 40 exactly 786.
-- Self-test: if the ready tone does not arrive in the loopback, an entry in the error log and a yellow ring.
+- Self-test: if the ready tone does not arrive in the loopback, an entry in the error log and a yellow ring. While the Bluetooth speaker plays, the DAC gets silence: `loopback_peak` is 0 then, and the self-test may report a speaker that plays nothing although it is heard (seen 2026-12-19).
 - Idle level `mic_peak` 40-60 at 6 dB, in conversation 90-130 (room). Raise `voice_peak` (120) in `device.json` for false triggers.
 - The assistant needs about 3 % CPU when idle; 460 MB RAM remain free.
 - Conversation through `ctl start` and `ctl inject` complete: acknowledgement, delegation to the backend, answer, farewell, hang-up, 0 underruns. Wake word (built-in model) detected at 0.57; the peers decided "answering here".
@@ -128,7 +128,21 @@ Countermeasures: `no_lead` in its `device.json` (never takes the lead role); the
 
 Peer name, Spotify name and room have been set since 2026-10-20 (household values, not published here).
 
-Open (#72): echo cancellation with the loopback as reference and beamforming of the seven microphones (then barge-in and wake word over music), trained wake word model of the second Echo, Tailscale, fix room and ring alignment.
+Open (#72): the echo cancellation with the Dot's own speaker, high volume and music, and beamforming of the seven microphones (then barge-in and wake word over music), trained wake word model of the second Echo, Tailscale, fix room and ring alignment.
+
+### Echo cancellation in software
+
+Why: with the echo gate the Dot hears nothing while it talks; in a long answer a question in between is lost (seen 2026-12-19 with Gemini Live Duplex). Switched on with `echo_cancel` in `device.json` (default off), or with `ctl aec on` until the next start.
+
+- **Reference:** the mix of our playback loop, brought to 16 kHz, not the loopback channels 7/8: those are silent while the Bluetooth speaker plays.
+- **Delay:** found by cross-correlation (GCC-PHAT, up to 1 s), because the Bluetooth path reports none. Searched again after a lost capture buffer or a change between the Bluetooth speaker and the Dot's own.
+- **Filter:** partitioned-block frequency-domain Kalman filter, 288 ms. It holds still while the user talks over the echo. Behind it a suppressor for what is left. The microphone comes 28 ms later.
+- **Echo gate:** stays on as the fallback. It opens while the filter takes away at least 8 dB (`ctl status`: `echo_cancel=ready,<delay>,<dB>`). After a start the Dot has to talk for about 5 s until then; afterwards it knows the room, across conversations. After more than 2 s without playback it has to prove itself first: 0.1 s when the filter still fits, 1.3 s when the Bluetooth delay had moved.
+- **Cost:** 10 s of audio take 1.9 s of one of the three cores (19 %), only while something plays.
+- **Measured on the device** (2026-12-19, Bluetooth speaker, volume 40, a conversation of two minutes with Gemini Live Duplex): delay 198 ms, after a pause of 20 s 207 ms. The echo was at -30 to -45 dB in the microphone and at -60 to -75 dB behind the canceller (the quiet room: -68 dB), the filter alone took away 20-25 dB. The user's questions and "mhm" over the story all arrived and were answered. Once, after that pause, the assistant heard its own first words; since then the proof after a pause. Not measured: the Dot's own speaker, high volume, music.
+- **Simulated room** (`core/cmd/aeccheck`, voice recordings, echo 10 dB louder than the user): echo 35 dB lower with a distorting speaker, 27 dB with a Bluetooth clock 20 ppm off, 18 dB with 50 ppm and a long reverb.
+
+Measuring: `ctl aec on`, let it talk, meanwhile `ctl aecrec 60` (written to `/run/jarvis/aec.wav`, RAM; it contains what the room said: delete it afterwards), copy the file and run `go run ./cmd/aeccheck -v aec.wav` in `core/`.
 
 ## Services and diagnosis
 

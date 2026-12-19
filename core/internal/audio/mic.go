@@ -189,3 +189,22 @@ func (u *Upsampler) Process(in []int16, out []int16) []int16 {
 	}
 	return out
 }
+
+// Downsampler converts 24 kHz to 16 kHz (factor 2/3) by linear interpolation; for a microphone
+// (from 16 kHz, Upsampler) or a telephone line, which have nothing above 8 kHz.
+type Downsampler struct {
+	prev  int16
+	phase int // position of the next output sample in halves of an input sample, relative to prev
+}
+
+func (d *Downsampler) Process(in []int16, out []int16) []int16 {
+	for _, cur := range in {
+		for d.phase < 2 {
+			out = append(out, int16((int(d.prev)*(2-d.phase)+int(cur)*d.phase)/2))
+			d.phase += 3
+		}
+		d.phase -= 2
+		d.prev = cur
+	}
+	return out
+}
