@@ -36,7 +36,7 @@ type Rules struct {
 // up must not open anything. TestEveryToolIsDecided wants a decision for each of ours.
 var free = set(
 	// reading
-	"list_affairs", "read_attachment", "list_files", "list_events", "find_free_time", "find_contact",
+	"list_affairs", "read_attachment", "look_at_picture", "list_files", "list_events", "find_free_time", "find_contact",
 	"upcoming_birthdays", "caller_name", "read_sheet", "list_todos", "find_entities",
 	"list_emails", "read_email", "mail_news", "search_private_mail", "read_private_mail", "find_place",
 	"travel_time", "get_weather", "maps_usage", "list_mcp_servers", "related", "recall", "open_topic",

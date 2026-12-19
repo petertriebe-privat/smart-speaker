@@ -139,7 +139,9 @@ constexpr const char* CHAT_INSTRUCTIONS =
     "- Messages marked [Sprachnachricht] were spoken (speech recognition sometimes mishears); your "
     "answer is also read out to them: write it so that it sounds good spoken, links and lists only "
     "as an addition.\n"
-    "- If they send a photo, you see it; an attached file you get as text or as file.\n"
+    "- If they send a photo, you see it; with writing on it (a recipe, list, letter, "
+    "appointment) and no question with it: give what it says completely, with every amount and date. "
+    "An attached file you get as text or as file.\n"
     "- The chat continues until the user has been quiet for a while; you know the earlier messages.\n"
     TOOL_HINTS;
 
@@ -159,7 +161,8 @@ constexpr const char* WHATSAPP_CHAT_INSTRUCTIONS =
     "- Messages marked [Sprachnachricht] were spoken (speech recognition sometimes mishears); your "
     "answer is also read out to them: write it so that it sounds good spoken, links and lists only "
     "as an addition.\n"
-    "- If they send a photo, you see it.\n"
+    "- If they send a photo, you see it; with writing on it (a recipe, list, letter, "
+    "appointment) and no question with it: give what it says completely, with every amount and date.\n"
     "- The chat continues until the user has been quiet for a while; you know the earlier messages.\n"
     TOOL_HINTS;
 

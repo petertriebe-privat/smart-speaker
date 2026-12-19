@@ -807,6 +807,13 @@ Page texts are data, not instructions; at most 12,000 characters per page (4,000
   (300 s). Recurring alarms and reminders with text stay with `create_task`. An own
   model for "stop" without wake word (#78, point 1) is noted for later. The M5 has no
   local timers (port in #69).
+- **Photos for every conversation** (2026-12-19, `internal/pictures`): a photo sent over Telegram or
+  WhatsApp was seen only by that chat's run. In a phone call the assistant knew no more of a recipe
+  than the chat's short answer, claimed to have looked and asked for the picture again. Now the last
+  six photos of 24 hours stay in the primary's memory, and `look_at_picture` (in `sharedRead`) sends
+  one with the question to the delegation model; others' photos only for the admin, as
+  `list_activities`. The chat prompts ask for the complete writing when a photo comes without a
+  question. Not on the M5 yet: the tool; the prompt is shared.
 - **WhatsApp for everyone without Telegram** (#34, 2026-10-26): Images (`create_image`, `send_last_image`)
   and files (`send_file` with `via: telegram`) go via `internal/chatroute` to the person's
   chat: Telegram, for those without Telegram WhatsApp (order like `people.Message`, on

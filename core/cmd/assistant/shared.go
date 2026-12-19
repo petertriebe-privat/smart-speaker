@@ -28,7 +28,7 @@ var (
 		"update_person", "remove_person", "send_welcome", "set_humor", "speaker_access", "mail_rule", "update_affair",
 		"pause_hints", "affair_trust", "answer_suggestion", "confirm_rule", "log_behaviour"}
 	sharedRead = []string{"recall", "list_activities", "open_conversation", "open_topic", "use_skill",
-		"list_tasks", "list_people", "list_affairs"}
+		"list_tasks", "list_people", "list_affairs", "look_at_picture"}
 )
 
 // contextTimeout: the instructions wait this long for the primary's context.
