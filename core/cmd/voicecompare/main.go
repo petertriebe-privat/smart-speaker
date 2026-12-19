@@ -149,15 +149,28 @@ func talk(p voiceprofile.Profile, user []int16) string {
 		registry.Add(t)
 	}
 	registry.Add(live.EndCallTool())
-	worker := &agent.Agent{Registry: registry, Context: assistant.Context}
 	var session *live.Session
+	registry.Add(tools.Tool{Name: "own_voice", Channels: tools.Voice,
+		Description: "The assistant's own voice and speech model (GPT Live, Gemini Live, Gemini Duplex): changes it.",
+		Parameters:  `{"type":"object","additionalProperties":false,"properties":{"voice":{"type":"string"}},"required":["voice"]}`,
+		Run: func(args map[string]any, _ tools.Context) string {
+			wanted, _ := args["voice"].(string)
+			q, _, ok := voiceprofile.Match(voiceprofile.List(nil), wanted, p)
+			ok = ok && session.Switch(q)
+			at("TOOL own_voice %q -> %s %v", wanted, q.ID, ok)
+			if !ok {
+				return "Not changed: no such voice, or several."
+			}
+			return "Voice is now " + q.Name + ". It takes over in about two seconds and speaks up itself: say nothing about it."
+		}})
+	worker := &agent.Agent{Registry: registry, Context: assistant.Context}
 	options := func(req live.Request, thread *string) agent.Options {
 		return agent.Options{Instructions: assistant.BackendInstructions(req), Thread: thread, Model: p.Backend, Effort: "low",
 			Channel: tools.Voice, Conversation: session}
 	}
 	spoke := map[bool]string{}
 	over := make(chan live.Ended, 1)
-	session = live.New(live.Options{APIKey: openai.APIKey, GeminiKey: secret("GEMINI_API_KEY"), Profile: p, Label: p.ID}, live.Hooks{
+	session = live.New(live.Options{APIKey: openai.APIKey, GeminiKey: secret("GEMINI_API_KEY"), Profile: p, Label: p.ID, Voices: true}, live.Hooks{
 		Instructions: assistant.LiveInstructions,
 		Backend:      assistant.BackendInstructions,
 		Delegate: func(req live.Request, task string, thread *string) string {
@@ -188,6 +201,8 @@ func talk(p voiceprofile.Profile, user []int16) string {
 		OnProfile: func(q voiceprofile.Profile, err error) {
 			if err != nil {
 				at("%s cannot be reached: %v; %s answers", p.ID, err, q.ID)
+			} else if q.ID != p.ID {
+				at("%s goes on", q.ID)
 			}
 		},
 		OnError: func(message string) { at("ERROR %s", message) },

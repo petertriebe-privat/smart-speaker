@@ -334,7 +334,8 @@ func (d *device) setupServices() {
 	s.announcer.AddTools(r) // speak: first in the agent's list
 	websearch.New(secrets, s.quota).AddTools(r)
 	d.addVolumeTool()
-	d.addRingTool() // hacontrols.go
+	d.addRingTool()  // hacontrols.go
+	d.addVoiceTool() // voiceprofile.go
 	s.memory.AddTools(r)
 	s.memory.AddDreamTool(r)
 	s.memory.AddRelatedTool(r)

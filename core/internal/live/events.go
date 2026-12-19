@@ -60,6 +60,12 @@ func (s *Session) read(ctx context.Context, conn *websocket.Conn) {
 			}
 			return
 		}
+		s.mu.Lock()
+		current := s.conn == conn
+		s.mu.Unlock()
+		if !current {
+			return // another voice has taken over (switch.go)
+		}
 		if g := s.gem.Load(); g != nil {
 			s.geminiEvent(g, data)
 		} else if s.realtime() {
@@ -132,11 +138,11 @@ func (s *Session) onEvent(data []byte) {
 		s.onDecision(ev.SourceEventID, ev.Event)
 	case "session.usage.updated":
 		s.mu.Lock()
-		s.usage = max(s.usage, int(ev.Usage.Seconds))
+		s.usage = max(s.usage, s.usageBefore+int(ev.Usage.Seconds))
 		s.mu.Unlock()
 	case "session.closed":
 		s.mu.Lock()
-		s.usage = max(s.usage, int(ev.Usage.Seconds))
+		s.usage = max(s.usage, s.usageBefore+int(ev.Usage.Seconds))
 		s.closedBy = ev.Reason
 		s.mu.Unlock()
 		log.Printf("[Closed] %s", ev.Reason)
@@ -275,6 +281,7 @@ func (s *Session) onFunctionCall(name, arguments, callID string) {
 	// blocking call held the loop). The session counts it as work until the result is sent.
 	s.mu.Lock()
 	s.slowCalls++
+	conn := s.conn
 	s.mu.Unlock()
 	s.setWorking()
 	go func() {
@@ -287,7 +294,12 @@ func (s *Session) onFunctionCall(name, arguments, callID string) {
 				strings.ReplaceAll(textutil.Prefix(out, 200), "\n", " "))
 		}
 		s.slowCalls--
+		same := s.conn == conn
 		s.mu.Unlock()
+		if !same { // another voice has taken over: it does not know the call
+			s.Notice("Result of "+name+", which the user asked for before your voice changed: "+out, false)
+			return
+		}
 		s.sendResult(callID, out)
 	}()
 }

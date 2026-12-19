@@ -283,6 +283,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
 - Voice profiles *(Echo, Browser)*: GPT Live, Google's Gemini Live 1 or Gemini Live Duplex 1 (it listens while it
   talks, puts in a "mhm" and interrupts), each with its backend, several voices (samples on the browser's page) and a pace
   (how soon it answers or chimes in); chosen there or in Home Assistant, for phone calls on their own, from the next conversation on.
+  The assistant knows its voice and changes it when asked ("wechsle zu GPT Live", "sprich wie der Butler"), also in the
+  middle of a conversation or a call, which goes on with the new one.
   When Google cannot be reached, GPT Live answers.
 - The Echo's ring as a music display *(Echo)*.
 

@@ -50,7 +50,7 @@ var free = set(
 	"log_behaviour", "dream", "delete_task", "pause_task", "set_timer", "cancel_timer", "notify_phone", "set_humor",
 	// at home, harmless
 	"speak", "play_music", "music_control", "music_speakers", "music_playlist", "music_library", "play_video",
-	"control_video", "show_on_screen", "set_volume", "set_ring_brightness", "print_document", "end_call",
+	"control_video", "show_on_screen", "set_volume", "set_ring_brightness", "own_voice", "print_document", "end_call",
 	// runs of the assistant itself: their calls are decided one by one
 	"start_background_task", "research_parallel", "research_later", "think_harder",
 )

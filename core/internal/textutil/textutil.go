@@ -67,6 +67,14 @@ func Prefix(s string, n int) string {
 	return s[:n]
 }
 
+// Suffix returns at most the last n bytes of s, beginning with a whole character.
+func Suffix(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[len(s)-n:], "")
+}
+
 // Repair replaces invalid UTF-8 (mail texts): the API rejects events with broken bytes.
 func Repair(s string) string { return strings.ToValidUTF8(s, "?") }
 

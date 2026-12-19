@@ -276,9 +276,9 @@ func main() {
 	d.callChoice.Store(cfg.Settings.CallProfile)
 	d.paceChoice.Store(cfg.Settings.VoicePace)
 	d.session = live.New(live.Options{APIKey: apiKey, EchoGate: cfg.Settings.EchoGate, EchoCancelled: d.echoCancelled, Label: "speaker", Room: cfg.Settings.Room,
-		Realtime: liveRealtime(cfg.Settings.RealtimeModel), Profile: d.voiceProfile(), GeminiKey: geminiKey},
+		Realtime: liveRealtime(cfg.Settings.RealtimeModel), Profile: d.voiceProfile(), GeminiKey: geminiKey, Voices: !board.Android},
 		hooks("speaker"), d.registry, d.speaker, d.mic)
-	d.phoneSession = live.New(live.Options{APIKey: apiKey, Label: "phone", Profile: d.callProfile(), GeminiKey: geminiKey}, hooks("phone"), d.registry, d.speaker, nil)
+	d.phoneSession = live.New(live.Options{APIKey: apiKey, Label: "phone", Profile: d.callProfile(), GeminiKey: geminiKey, Voices: !board.Android}, hooks("phone"), d.registry, d.speaker, nil)
 	d.registry.Add(live.EndCallTool())
 	d.addLiveTools()
 	d.setupTimers()

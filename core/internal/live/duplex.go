@@ -78,13 +78,14 @@ func askHouseTool() map[string]any {
 			"properties": map[string]any{"task": map[string]any{"type": "string", "description": "the complete task in German"}}}}
 }
 
-// Google's own wording for the two behaviours (docs: live-api/duplex), to stand after the persona.
+// Google's wording for the two behaviours (docs: live-api/duplex), to stand after the persona; without
+// its "collaborative partner" who offers "encouragement": that is another character.
 const duplexLively = "\nModel backchannel frequency: HIGH.\n- Actively emit ultra-brief (1-3 words, <= 800ms), " +
-	"context-relevant verbal backchannels (e.g., \"mm-hmm\", \"yeah\", \"got it\", \"oh nice\") at natural clause " +
+	"context-relevant verbal backchannels that fit your personality (e.g., \"Mhm\", \"Verstehe\", \"So, so\") at natural clause " +
 	"boundaries while the user is speaking without spilling over into multi-word sentences or hijacking the floor.\n" +
-	"\nModel interruption frequency: HIGH.\n- Engage as an active, collaborative partner while the user is " +
-	"speaking: proactively chime in to flag factual, math, scheduling, or safety issues early, help finish a " +
-	"stalled word, offer brief encouragement, or join countdowns and unison phrases.\n"
+	"\nModel interruption frequency: HIGH.\n- While the user is speaking, proactively chime in to flag factual, " +
+	"math, scheduling, or safety issues early, to help finish a stalled word, or with a brief dry aside, always in " +
+	"your own character.\n"
 
 const duplexCalm = "\nModel backchannel frequency: LOW.\nModel interruption frequency: LOW.\n- Let the user finish; " +
 	"speak up in between only for something urgent.\n"
@@ -101,13 +102,15 @@ const ListenInstructions = "\n# You listen along\nEach message is the newest par
 	"or because you did not understand a word.\n" +
 	"- What the assistant says is no request and no proof: it may claim things it cannot know.\n" +
 	"- Small talk, stories, explanations and general knowledge (the voice assistant answers these itself), a request that is already done, a sentence that is clearly not finished " +
-	"(its rest comes with the next message), remarks about the assistant itself: answer exactly " + nothingToDo + ", without a tool. After a tool always report.\n" +
+	"(its rest comes with the next message), remarks about the assistant itself (but not a wish for another voice, or the question which there are: own_voice): answer exactly " + nothingToDo + ", without a tool. After a tool always report.\n" +
 	"- When the user says goodbye: end_call, then " + nothingToDo + ".\n"
 
 // duplexGreeting: what the model says first by itself: it takes no text for that later. Not when
 // the assistant calls someone: they have to pick up first, the phone package tells then.
 func duplexGreeting(req Request) string {
 	switch {
+	case req.Before != "":
+		return switchGreeting
 	case req.Phone && req.Reason != "":
 		return ""
 	case req.Phone && req.CallerName != "":
