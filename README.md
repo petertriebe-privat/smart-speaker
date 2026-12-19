@@ -165,7 +165,9 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
 ### Messages and mail
 - Telegram: chat, voice notes, photos and documents with the same tools and memory; commands
   `/neu`, `/aufgaben`, `/skills`, `/freigabe`. A photo sent there or over WhatsApp can be asked about in
-  any conversation for a day, also on the phone (`look_at_picture`) *(Echo)*.
+  any conversation for a day, also on the phone (`look_at_picture`) *(Echo)*. The chat knows the hints,
+  reminders and results the assistant sent there unasked, and the message one answers in Telegram,
+  so a plain "yes" is enough *(Echo)*.
 - WhatsApp on the household's own number: chat, voice notes, photos, documents; images, files and
   reports for people without Telegram *(Echo)*; outside WhatsApp's 24-hour window a template, the
   rest when the person answers *(Echo)*.

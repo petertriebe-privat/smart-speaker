@@ -43,6 +43,9 @@ type Manager struct {
 
 	mu    sync.Mutex
 	chats []*Chat
+	// sent.go: own messages the threads do not know yet
+	sent       []sentNote
+	sentLoaded bool
 }
 
 func transcriptMax() int { return prompts.Int("MEMORY_TRANSCRIPT_CHARS", 16000) }

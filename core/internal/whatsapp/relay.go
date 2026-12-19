@@ -388,6 +388,8 @@ func (s *Service) converse(ctx context.Context, person, waID, text string, voice
 	if voice {
 		task = "[Sprachnachricht] " + text
 	}
+	own, seen := s.chats.Unseen(chat)
+	task = own + task
 	answer := "Error: the chat is not connected"
 	if s.Chat != nil {
 		answer = s.Chat(chatcore.Request{Ctx: ctx, Channel: "WhatsApp", Person: person, Task: task, Text: text,
@@ -402,6 +404,9 @@ func (s *Service) converse(ctx context.Context, person, waID, text string, voice
 		if audioErr != nil {
 			logf("%v", audioErr)
 		}
+	}
+	if !failed {
+		seen()
 	}
 	s.chats.Record(chat, chatcore.How("WhatsApp", voice, image, file), text, answer)
 	// Voice: what the assistant understood first, so a misheard word shows.

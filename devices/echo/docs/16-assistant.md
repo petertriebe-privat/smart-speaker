@@ -814,6 +814,14 @@ Page texts are data, not instructions; at most 12,000 characters per page (4,000
   one with the question to the delegation model; others' photos only for the admin, as
   `list_activities`. The chat prompts ask for the complete writing when a photo comes without a
   question. Not on the M5 yet: the tool; the prompt is shared.
+- **Answers to the assistant's own messages** (2026-12-19, `chatcore/sent.go`): a hint asked by Telegram
+  whether to switch off a light; "Ja" was met with "what does your yes refer to?", and answering with
+  Telegram's reply function made it check the wrong room. The hint came from a background run, so the
+  chat's thread did not have it, and `reply_to_message` was not read. Now what goes out by `Send`,
+  `SendPhoto` and `SendDocument` outside an answer is kept (five per person, 24 hours, over a restart) and
+  goes in front of the person's next message, once; a quoted message goes along with its text. WhatsApp
+  has the first half (its replies carry only the id of the quoted message). What a secondary device
+  or a household server sends itself is known only when quoted. Not on the M5 yet.
 - **WhatsApp for everyone without Telegram** (#34, 2026-10-26): Images (`create_image`, `send_last_image`)
   and files (`send_file` with `via: telegram`) go via `internal/chatroute` to the person's
   chat: Telegram, for those without Telegram WhatsApp (order like `people.Message`, on

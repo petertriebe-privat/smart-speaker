@@ -159,6 +159,21 @@ func (b *Bot) target(person string) (int64, string) {
 // markup. Long texts go as several messages. Blocks for seconds. Returns "sent" or an error.
 // It is people.Channels.Telegram.
 func (b *Bot) Send(html, person string) string {
+	return b.note(person, plain(html, true), b.send(html, person))
+}
+
+// note: the person's chat has to know what it got outside an answer (chatcore.Manager.Sent).
+func (b *Bot) note(person, text, result string) string {
+	if result == "sent" {
+		if _, ok := b.reg.Find(person); !ok {
+			person = b.reg.Admin() // as account
+		}
+		b.chats.Sent(person, text)
+	}
+	return result
+}
+
+func (b *Bot) send(html, person string) string {
 	account, errText := b.target(person)
 	if errText != "" {
 		return errText
@@ -176,7 +191,8 @@ func (b *Bot) SendPhoto(jpeg []byte, caption, person string) string {
 	}
 	b.sendMu.Lock()
 	defer b.sendMu.Unlock()
-	return b.sendFile(context.Background(), account, "sendPhoto", "photo", "assistant.jpg", "image/jpeg", jpeg, caption)
+	return b.note(person, "[Foto] "+caption,
+		b.sendFile(context.Background(), account, "sendPhoto", "photo", "assistant.jpg", "image/jpeg", jpeg, caption))
 }
 
 // SendDocument sends a file as a document to a person's chat. Returns "sent" or an error.
@@ -187,7 +203,8 @@ func (b *Bot) SendDocument(data []byte, filename, mime, caption, person string) 
 	}
 	b.sendMu.Lock()
 	defer b.sendMu.Unlock()
-	return b.sendFile(context.Background(), account, "sendDocument", "document", filename, mime, data, caption)
+	return b.note(person, "[Datei "+filename+"] "+caption,
+		b.sendFile(context.Background(), account, "sendDocument", "document", filename, mime, data, caption))
 }
 
 // InviteLink: "https://t.me/<bot>?start=<code>"; opening it in Telegram sends "/start <code>"
@@ -247,6 +264,9 @@ func (b *Bot) AddTools(r *tools.Registry) {
 				from = "<i>" + escape(from) + "</i>\n"
 			}
 			text, _ := args["text"].(string)
+			if ctx.Origin == "Telegram" && person == ctx.Person { // the chat's own run: its thread has it
+				return b.send(from+text, person)
+			}
 			return b.Send(from+text, person)
 		},
 	})

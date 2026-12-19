@@ -176,6 +176,17 @@ func (s *Service) recipient(person string) (to, errText string) {
 // ("" = the admin) from any goroutine. Blocks for a second or two. Returns "sent" or an error.
 // Outside the 24-hour window it goes as the template (outbox.go). It is people.Channels.WhatsApp.
 func (s *Service) Send(text, person string) string {
+	result := s.send(text, person)
+	if !strings.HasPrefix(result, "Error") { // the chat has to know it (chatcore.Manager.Sent)
+		if person == "" {
+			person = s.reg.Admin()
+		}
+		s.chats.Sent(person, text)
+	}
+	return result
+}
+
+func (s *Service) send(text, person string) string {
 	to, errText := s.recipient(person)
 	if errText != "" {
 		return errText
@@ -221,6 +232,9 @@ func (s *Service) AddTools(r *tools.Registry) {
 				from = "_" + from + "_\n"
 			}
 			text, _ := args["text"].(string)
+			if ctx.Origin == "WhatsApp" && person == ctx.Person { // the chat's own run: its thread has it
+				return s.send(from+text, person)
+			}
 			return s.Send(from+text, person)
 		},
 	})
