@@ -15,6 +15,7 @@ import (
 
 const (
 	dotRefRing  = 1 << 14 // 1 s at 16 kHz
+	dotRefTaps  = 45
 	dotRefAhead = 2 * dotInPeriod
 	// the playback loop ran further ahead of the capture than its buffers explain
 	dotRefLost   = 9 * dotInPeriod
@@ -51,18 +52,18 @@ type dotRecording struct {
 
 // refFilter: 48 kHz to 16 kHz behind a low-pass (windowed sinc, 7 kHz).
 type refFilter struct {
-	taps [45]float32
-	past [45 - 1 + dotPeriod]float32
+	taps []float32
+	past [dotRefTaps - 1 + dotPeriod]float32
 }
 
 // put: one period of the mix (48 kHz stereo). Bluetooth speakers sum both channels, the DAC
 // plays the right one ("Right Channel Only"); the voice is the same on both.
 func (e *dotEcho) put(mix []int32, viaBT bool) {
 	f := &e.filter
-	if f.taps[0] == 0 {
-		f.taps = lowPass45(7000.0 / dotOutRate)
+	if f.taps == nil {
+		f.taps = lowPass(dotRefTaps, 7000.0/dotOutRate)
 	}
-	const keep = len(f.taps) - 1
+	const keep = dotRefTaps - 1
 	copy(f.past[:keep], f.past[dotPeriod:])
 	for i := range dotPeriod {
 		l, r := float32(clip16(mix[2*i])), float32(clip16(mix[2*i+1]))
@@ -86,7 +87,7 @@ func (e *dotEcho) put(mix []int32, viaBT bool) {
 // capture's overruns so far (samples were lost: the two no longer fit).
 func (e *dotEcho) clean(viaBT bool, xruns int) []float32 {
 	if e.c == nil {
-		e.c = aec.New(true)
+		e.c = aec.New(aec.Full)
 	}
 	n := e.written.Load()
 	if e.synced && (n < e.pos+dotInPeriod || n > e.pos+dotRefLost || viaBT != e.viaBT || xruns != e.xruns) {

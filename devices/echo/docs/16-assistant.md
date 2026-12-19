@@ -702,7 +702,7 @@ Page texts are data, not instructions; at most 12,000 characters per page (4,000
 
 ## Deviations from the M5
 
-- **Barge-in:** The DSP suppresses the echo, so the echo gate is off by default (`echo_gate: false`); one can interrupt the assistant. On the M5 the microphone is mute while it speaks.
+- **Barge-in:** The DSP suppresses the echo, so the echo gate is off by default (`echo_gate: false`); one can interrupt the assistant. Gemini Live Duplex hears what the DSP leaves and answers itself: for it the gate is on, and `echo_cancel` opens it again ([audio.md](../hardware/gen1/docs/audio.md)). On the M5 the microphone is mute while it speaks.
 - **Acknowledgement:** "Yes, Sir?" comes only after the button, if the user says nothing for 500 ms. After the wake word the ring and a short tone on detection show that the assistant is listening (like Alexa, `Request.Wake`; temporarily on 2026-10-19 "Yes?" again after 0.6 s, which swallowed the command): after the name one takes a short breath and carries on speaking, and "Yes, Sir?" in this pause muted the command for both transcripts (2026-10-18). "Pardon, Sir?" runs out before the new session listens; before, it heard the clip as the user's question, and GPT Live repeated its last message. While the clip plays, the microphone does not count as speech and goes silently to GPT Live. The DSP does not filter the clip out completely: GPT Live heard "Yeah, sir" and answered itself with "What can I do for you?" (2026-10-18).
 - **Volume:** Software gain (see [hardware test](../hardware/gen1/docs/audio.md)).
 - **No presence sensor:** `room_sensor` is missing, announcements do not wait for someone in the room.

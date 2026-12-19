@@ -6,6 +6,9 @@ import (
 	"testing"
 )
 
+// searched: the search runs in step, for the same result every time.
+var searched = Config{Rate: Rate, Partitions: 18, Delay: -1, Lead: 1024}
+
 // speech: something like it: syllables of a voice with a moving pitch, pauses between them.
 func speech(seed int64, seconds int, pitch float64) []float32 {
 	rng := rand.New(rand.NewSource(seed))
@@ -100,7 +103,7 @@ func TestEchoGoesUserStays(t *testing.T) {
 		mic[i] += 0.5 * user[i]
 		user[i] *= 0.5
 	}
-	c := New(false)
+	c := New(searched)
 	out := run(c, mic, ref)
 	if !c.Ready() || c.Delay() < delay-100 || c.Delay() > delay+100 {
 		t.Fatalf("ready %v, delay %d, %.1f dB", c.Ready(), c.Delay(), c.Reduction())
@@ -123,7 +126,7 @@ func TestEchoGoesUserStays(t *testing.T) {
 // Nothing plays: the microphone comes through as it is (the wake word listens to it).
 func TestSilentSpeakerChangesNothing(t *testing.T) {
 	mic := speech(3, 3, 150)
-	out := run(New(false), mic, make([]float32, len(mic)))
+	out := run(New(searched), mic, make([]float32, len(mic)))
 	for i := 0; i+Latency < len(mic)-320; i++ {
 		if math.Abs(float64(out[i+Latency]-mic[i])) > 1e-5 {
 			t.Fatalf("sample %d: %v, want %v", i, out[i+Latency], mic[i])
@@ -133,7 +136,7 @@ func TestSilentSpeakerChangesNothing(t *testing.T) {
 
 // An unrelated voice is never taken for the echo, and the microphone stays gated.
 func TestNoEchoNotReady(t *testing.T) {
-	c := New(false)
+	c := New(searched)
 	mic := speech(4, 12, 180)
 	out := run(c, mic, speech(5, 12, 110))
 	if c.Ready() {
@@ -147,7 +150,7 @@ func TestNoEchoNotReady(t *testing.T) {
 // After a pause the speaker plays a little later than before: the microphone stays shut until the
 // filter fits again.
 func TestAfterPauseProvesItselfFirst(t *testing.T) {
-	c := New(false)
+	c := New(searched)
 	ref := speech(8, 12, 120)
 	run(c, inRoom(ref, 3000), ref)
 	if !c.Ready() {
@@ -169,7 +172,7 @@ func TestAfterPauseProvesItselfFirst(t *testing.T) {
 
 // Another speaker takes over (Bluetooth dropped): the new delay is found.
 func TestNewDelayAfterReset(t *testing.T) {
-	c := New(false)
+	c := New(searched)
 	ref := speech(6, 10, 120)
 	run(c, inRoom(ref, 6000), ref)
 	c.Reset()
@@ -182,10 +185,32 @@ func TestNewDelayAfterReset(t *testing.T) {
 	}
 }
 
-func BenchmarkCancel(b *testing.B) {
-	c := New(false)
-	ref := speech(7, 10, 120)
-	mic := inRoom(ref, 1000)
+// The Echo Gen 1's: no search, the first tap is the playback's own time.
+func TestSmall(t *testing.T) {
+	c := New(Small)
+	ref := speech(10, 12, 120)
+	mic := inRoom(ref, 200)
+	out := run(c, mic, ref)
+	if !c.Ready() {
+		t.Fatalf("not ready, %.1f dB", c.Reduction())
+	}
+	if before, after := db(mic[8*Rate:]), db(out[8*Rate:]); before-after < 20 {
+		t.Errorf("echo %.1f dB, cleaned %.1f dB", before, after)
+	}
+	c.Reset()
+	if c.Delay() != 0 {
+		t.Error("lost the fixed delay")
+	}
+}
+
+func BenchmarkFull(b *testing.B)  { benchmark(b, searched) }
+func BenchmarkSmall(b *testing.B) { benchmark(b, Small) }
+
+// benchmark: ten seconds of audio.
+func benchmark(b *testing.B, cfg Config) {
+	ref := speech(7, 10*cfg.Rate/Rate, 120)
+	mic := inRoom(ref, 200)
+	c := New(cfg)
 	b.ResetTimer()
 	for range b.N {
 		run(c, mic, ref)

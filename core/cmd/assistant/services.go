@@ -710,6 +710,9 @@ func (d *device) onSessionState(label string, st live.State) {
 		go d.svc.people.Background()
 	}
 	if label == "speaker" {
+		if st == live.Idle {
+			d.duplexEcho(false)
+		}
 		d.duckMusic(st)
 	}
 	if label == "speaker" {
