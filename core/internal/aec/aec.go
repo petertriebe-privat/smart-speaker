@@ -12,32 +12,47 @@ package aec
 import "math"
 
 const (
-	Rate = 16000
-	// Latency of the cleaned microphone in samples (28 ms).
-	Latency = 2*block - 64
+	Rate = 16000 // Full's
+	// Latency of the cleaned microphone in samples (30 ms at 16 kHz).
+	Latency = 2*block - 32
 
-	block      = 256 // 16 ms
-	fftLen     = 2 * block
-	bins       = block + 1
-	partitions = 18   // 288 ms of room
-	lead       = 1024 // the filter starts this much before the found peak
+	block  = 256 // 16 ms at 16 kHz
+	fftLen = 2 * block
+	bins   = block + 1
 
-	forget    = 0.998 // the room changes slowly: people move, the Bluetooth speaker's clock drifts
-	startVar  = 0.1   // the filter's uncertainty at the start
-	quiet     = 1e-4  // playback below this peak (about 3 of 32768) is silence
-	refRing   = 1 << 16
-	searchGap = Rate * 3 / 4 // between two searches for the delay
+	forget   = 0.998 // the room changes slowly: people move, the Bluetooth speaker's clock drifts
+	startVar = 0.1   // the filter's uncertainty at the start
+	quiet    = 1e-4  // playback below this peak (about 3 of 32768) is silence
+	refRing  = 1 << 16
 
-	bandWidth  = 8 // bins that share an estimate of what the filter leaves
-	overDrive  = 4 // suppress more than that estimate
-	gainFloor  = 0.01
-	readyERLE  = 8.0 // dB the filter must take away before the microphone may stay open
-	staleAfter = 12 * Rate / block
-	longPause  = 2 * Rate
+	bandWidth = 8 // bins that share an estimate of what the filter leaves
+	overDrive = 4 // suppress more than that estimate
+	gainFloor = 0.01
+	readyERLE = 8.0 // dB the filter must take away before the microphone may stay open
 )
+
+// Config: what a device can afford and what it knows about its speaker.
+type Config struct {
+	Rate       int // samples per second
+	Partitions int // the room's length, in blocks of 256 samples
+	// Delay of the filter's first tap in samples, when playback and microphone come in step; -1:
+	// search it.
+	Delay int
+	Lead  int // the filter starts this much before the delay found
+	// Background runs the search (some 50 ms on the Dot) beside the audio.
+	Background bool
+}
+
+// Full: 16 kHz, 288 ms of room, the delay is searched (a Bluetooth speaker's is unknown).
+var Full = Config{Rate: Rate, Partitions: 18, Delay: -1, Lead: 1024, Background: true}
+
+// Small: telephone quality for the Echo Gen 1's one slow core, whose DSP delivers playback and
+// raw microphones in step: 8 kHz, 192 ms of room.
+var Small = Config{Rate: 8000, Partitions: 6}
 
 // Canceller: feed it from one goroutine.
 type Canceller struct {
+	cfg  Config
 	fft  *fft
 	work []complex64
 
@@ -51,9 +66,9 @@ type Canceller struct {
 	peak  int   // the echo's own delay
 
 	micOld, refOld []float32
-	x              [partitions][]complex64
-	w              [partitions][]complex64
-	p              [partitions][]float32
+	x              [][]complex64
+	w              [][]complex64
+	p              [][]float32
 	head           int // the partition with the newest playback
 	turn           int // the partition whose filter is cut to its length next
 	errPower       []float32
@@ -69,14 +84,13 @@ type Canceller struct {
 	residual        []float32
 	gain            []float32
 
-	active     int // blocks until the last playback has left the filter
-	search     *delaySearch
-	found      chan foundDelay // a search is running in the background
-	sinceFind  int
-	playedFor  int // samples of playback since the last search
-	searching  bool
-	restart    bool // forget the earlier searches, and one that is running
-	background bool
+	active    int // blocks until the last playback has left the filter
+	search    *delaySearch
+	found     chan foundDelay // a search is running in the background
+	sinceFind int
+	playedFor int // samples of playback since the last search
+	searching bool
+	restart   bool // forget the earlier searches, and one that is running
 
 	micSum, errSum float64
 	worse          int
@@ -91,15 +105,15 @@ type Canceller struct {
 
 type foundDelay struct{ at int }
 
-// New: background runs the search for the delay (some 50 ms on the Dot) beside the audio.
-func New(background bool) *Canceller {
-	c := &Canceller{fft: newFFT(fftLen), work: make([]complex64, fftLen), delay: -1, background: background,
+func New(cfg Config) *Canceller {
+	c := &Canceller{cfg: cfg, fft: newFFT(fftLen), work: make([]complex64, fftLen), delay: cfg.Delay,
+		x: make([][]complex64, cfg.Partitions), w: make([][]complex64, cfg.Partitions), p: make([][]float32, cfg.Partitions),
 		micOld: make([]float32, block), refOld: make([]float32, block), errPower: make([]float32, bins),
 		spec: make([]complex64, bins), estimate: make([]complex64, bins), a: make([]float32, fftLen), b: make([]float32, fftLen),
 		left: make([]float32, block), echo: make([]float32, block), errOld: make([]float32, block), echoOld: make([]float32, block), window: make([]float32, fftLen),
 		specE: make([]complex64, bins), specY: make([]complex64, bins), overlap: make([]float32, block),
 		residual: make([]float32, bins), gain: make([]float32, bins),
-		search: newDelaySearch(), found: make(chan foundDelay, 1), out: make([]float32, block-64, 4*block)}
+		search: newDelaySearch(cfg.Rate), found: make(chan foundDelay, 1), out: make([]float32, block-32, 4*block)}
 	for i := range c.window {
 		c.window[i] = float32(math.Sin(math.Pi * (float64(i) + 0.5) / fftLen))
 	}
@@ -129,10 +143,19 @@ func (c *Canceller) resetFilter() {
 
 // Reset forgets delay and room: another speaker plays, or samples were lost.
 func (c *Canceller) Reset() {
-	c.delay = -1
+	c.delay, c.peak = c.cfg.Delay, c.cfg.Delay
 	c.restart = true
 	c.resetFilter()
 	c.resets++
+}
+
+// Pause: nothing was fed for a while; what it knows has to prove itself again.
+func (c *Canceller) Pause() {
+	c.silent, c.active, c.unproven = math.MaxInt32/2, 0, true
+	clear(c.refOld)
+	for i := range c.x {
+		clear(c.x[i])
+	}
 }
 
 // Ready: the echo is known well enough to leave the microphone open while the speaker plays. After
@@ -150,6 +173,9 @@ func (c *Canceller) Delay() int {
 
 // Reduction: dB the filter alone took away in the best recent moments (without the suppressor).
 func (c *Canceller) Reduction() float64 { return c.best }
+
+// Restarts: how often the filter made it worse and began again, or was told to.
+func (c *Canceller) Restarts() int { return c.resets }
 
 // Process: mic is what the microphone heard and ref what was played, at the same time, both
 // -1..1. The cleaned microphone goes to out (as long as mic), Latency samples later.
@@ -192,11 +218,11 @@ func (c *Canceller) block(mic, ref []float32) {
 		}
 	}
 	if seen {
-		c.active = partitions + 8
+		c.active = len(c.x) + 8
 	}
 	if c.active > 0 {
 		c.active--
-		if c.silent > longPause {
+		if c.silent > 2*c.cfg.Rate {
 			c.unproven, c.micSum, c.errSum = true, 0, 0
 		}
 		c.silent = 0
@@ -222,12 +248,12 @@ func (c *Canceller) cancel(mic, ref []float32) {
 	copy(c.a[block:], ref)
 	copy(c.refOld, ref) // ref is c.b
 	clear(c.b)
-	c.head = (c.head + partitions - 1) % partitions
+	c.head = (c.head + len(c.x) - 1) % len(c.x)
 	c.fft.realPair(c.a, c.b, c.work, c.x[c.head], c.spec)
 
 	clear(c.estimate)
 	for i := range c.w {
-		x, w := c.x[(c.head+i)%partitions], c.w[i]
+		x, w := c.x[(c.head+i)%len(c.x)], c.w[i]
 		for k := range c.estimate {
 			c.estimate[k] += x[k] * w[k]
 		}
@@ -260,13 +286,13 @@ func (c *Canceller) adapt(left []float32) {
 		c.errPower[k] = 0.8*c.errPower[k] + 0.2*power
 		sum := float32(0)
 		for i := range c.p {
-			x := c.x[(c.head+i)%partitions][k]
+			x := c.x[(c.head+i)%len(c.x)][k]
 			sum += c.p[i][k] * (real(x)*real(x) + imag(x)*imag(x))
 		}
 		step := e * complex(1/(sum+2*c.errPower[k]+1e-9), 0)
 		scale := 0.5 / (sum + 2*c.errPower[k] + 1e-9)
 		for i := range c.p {
-			x, p := c.x[(c.head+i)%partitions][k], c.p[i][k]
+			x, p := c.x[(c.head+i)%len(c.x)][k], c.p[i][k]
 			w := (c.w[i][k] + complex(p, 0)*complex(real(x), -imag(x))*step) * forget
 			c.w[i][k] = w
 			c.p[i][k] = forget*forget*(1-p*(real(x)*real(x)+imag(x)*imag(x))*scale)*p +
@@ -276,8 +302,8 @@ func (c *Canceller) adapt(left []float32) {
 	// Each partition holds block taps, the product's circular rest is cut off: four of them per
 	// block in turn (all of them would be most of the work).
 	for range 2 {
-		i, j := c.turn, (c.turn+1)%partitions
-		c.turn = (c.turn + 2) % partitions
+		i, j := c.turn, (c.turn+1)%len(c.x)
+		c.turn = (c.turn + 2) % len(c.x)
 		c.fft.inversePair(c.w[i], c.w[j], c.work, c.a, c.b)
 		clear(c.a[block:])
 		clear(c.b[block:])
@@ -306,7 +332,7 @@ func (c *Canceller) judge(micE, errE float64) {
 		c.unproven = false
 	}
 	c.second = append(c.second, now)
-	if len(c.second) < Rate/block {
+	if len(c.second) < c.cfg.Rate/block {
 		return
 	}
 	top := c.second[0]
@@ -317,7 +343,7 @@ func (c *Canceller) judge(micE, errE float64) {
 	c.best = 0.5*c.best + 0.5*top
 	if c.best >= readyERLE {
 		c.ready, c.stale = true, 0
-	} else if c.stale += Rate / block; c.stale > staleAfter {
+	} else if c.stale++; c.stale > 12 {
 		c.ready = false
 	}
 }
@@ -394,6 +420,9 @@ func power(v complex64) float32 { return real(v)*real(v) + imag(v)*imag(v) }
 
 // track looks for the delay while something plays, and takes it when it is new.
 func (c *Canceller) track() {
+	if c.cfg.Delay >= 0 {
+		return
+	}
 	select {
 	case f := <-c.found:
 		c.searching, c.sinceFind, c.playedFor = false, 0, 0
@@ -403,9 +432,9 @@ func (c *Canceller) track() {
 	default:
 	}
 	c.sinceFind += block
-	gap := searchGap
+	gap := c.cfg.Rate * 3 / 4
 	if c.ready {
-		gap = 4 * searchGap
+		gap *= 4
 	}
 	if c.searching || c.sinceFind < gap || c.playedFor < searchSpan/3 || c.n < searchFFT {
 		return
@@ -422,7 +451,7 @@ func (c *Canceller) track() {
 		s.ref[i] = c.ref[(c.n-searchFFT+int64(i))%refRing]
 	}
 	c.searching = true
-	if c.background {
+	if c.cfg.Background {
 		go func() { c.found <- foundDelay{s.find()} }()
 	} else {
 		c.found <- foundDelay{s.find()}
@@ -430,6 +459,7 @@ func (c *Canceller) track() {
 }
 
 func (c *Canceller) take(at int) {
+	lead := c.cfg.Lead
 	// within the filter's reach: it follows by itself
 	if c.delay >= 0 && at >= c.delay+lead/4 && at < c.delay+3*lead || c.delay == 0 && at < 3*lead {
 		c.peak = at

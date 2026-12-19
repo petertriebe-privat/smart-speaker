@@ -346,10 +346,9 @@ func (s *dotStream) mix(acc []int32) {
 
 func lerp(a, b int16, f float64) int32 { return int32(float64(a) + (float64(b)-float64(a))*f) }
 
-// lowPass45: a windowed sinc of 45 taps; cutoff as a part of the sampling rate.
-func lowPass45(cutoff float64) [45]float32 {
-	var taps [45]float64
-	var out [45]float32
+// lowPass: a windowed sinc; cutoff as a part of the sampling rate.
+func lowPass(n int, cutoff float64) []float32 {
+	taps, out := make([]float64, n), make([]float32, n)
 	sum := 0.0
 	for i := range taps {
 		x := float64(i - len(taps)/2)

@@ -165,6 +165,9 @@ func (d *device) listenAlong(req live.Request, heard string, thread *string, onT
 // profileRuns: a conversation has begun with this profile; err: the chosen one was not reached.
 func (d *device) profileRuns(label string, p voiceprofile.Profile, err error) {
 	log.Printf("[Profile] %s runs with %s", label, p.ID)
+	if label == "speaker" {
+		d.duplexEcho(p.Duplex())
+	}
 	if err == nil {
 		return
 	}

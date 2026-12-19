@@ -7,8 +7,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
+
+	"echo-assistant/internal/aec"
 )
 
 // The DSP writes the processed (beamformed, echo-cancelled) 16 kHz mono microphone signal into
@@ -33,6 +36,13 @@ type Mic struct {
 	capacity uint64
 	muted    atomic.Bool
 	level    atomic.Int32 // peak of the last poll
+
+	// the Echo Gen 1's own echo cancellation during a conversation (gen1aec.go)
+	echoMu    sync.Mutex
+	echo      *rawEcho
+	canceller *aec.Canceller
+	audible   func() bool
+	echoReady atomic.Bool
 }
 
 func OpenMic(path string) (*Mic, error) {
@@ -133,15 +143,15 @@ func (m *Mic) Run(ctx context.Context, deliver func([]int16)) {
 			last = now - MicRate/50 // restart, or we fell behind: the last 20 ms only
 		}
 		buf = buf[:0]
-		peak := 0
 		for i := last; i < now; i++ {
-			v := m.sample(i)
-			if a := abs(int(v)); a > peak {
-				peak = a
-			}
-			buf = append(buf, v)
+			buf = append(buf, m.sample(i))
 		}
 		last = now
+		m.withoutEcho(buf)
+		peak := 0
+		for _, v := range buf {
+			peak = max(peak, abs(int(v)))
+		}
 		if len(buf) == 0 {
 			if idle++; idle == 50 {
 				ticker.Reset(micIdlePoll)

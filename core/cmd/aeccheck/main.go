@@ -56,7 +56,9 @@ func main() {
 		}
 		mic = room(ref, user, *delay, *tail, *echo, *clip, *noise, *drift)
 	}
-	c := aec.New(false)
+	cfg := aec.Full
+	cfg.Background = false
+	c := aec.New(cfg)
 	cleaned := make([]float32, len(mic))
 	const step = 320
 	began, open := time.Now(), false

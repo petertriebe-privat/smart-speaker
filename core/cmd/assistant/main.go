@@ -275,7 +275,7 @@ func main() {
 	d.profileChoice.Store(cfg.Settings.VoiceProfile)
 	d.callChoice.Store(cfg.Settings.CallProfile)
 	d.paceChoice.Store(cfg.Settings.VoicePace)
-	d.session = live.New(live.Options{APIKey: apiKey, EchoGate: cfg.Settings.EchoGate, EchoCancelled: audio.DotEchoCancelled, Label: "speaker", Room: cfg.Settings.Room,
+	d.session = live.New(live.Options{APIKey: apiKey, EchoGate: cfg.Settings.EchoGate, EchoCancelled: d.echoCancelled, Label: "speaker", Room: cfg.Settings.Room,
 		Realtime: liveRealtime(cfg.Settings.RealtimeModel), Profile: d.voiceProfile(), GeminiKey: geminiKey},
 		hooks("speaker"), d.registry, d.speaker, d.mic)
 	d.phoneSession = live.New(live.Options{APIKey: apiKey, Label: "phone", Profile: d.callProfile(), GeminiKey: geminiKey}, hooks("phone"), d.registry, d.speaker, nil)
@@ -754,6 +754,9 @@ func (d *device) command(line string) string {
 		d.volMu.Unlock()
 		status := fmt.Sprintf("version=%s commit=%s state=%s muted=%v volume=%d gate=%v time_synced=%v mic_peak=%d underruns=%d",
 			version, buildCommit(), d.session.State(), d.muted.Load(), vol, d.session.EchoGate(), netx.TimeSynced, d.mic.Peak(), d.speaker.Underruns())
+		if !board.Dot2 && !board.App && d.mic != nil {
+			status += " echo_cancel=" + d.mic.EchoCancelStatus()
+		}
 		if board.Dot2 {
 			status += fmt.Sprintf(" loopback_peak=%d echo_cancel=%s", audio.DotLoopback(), audio.DotEchoStatus()) // since the last status
 		}

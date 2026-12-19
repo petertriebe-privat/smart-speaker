@@ -6,7 +6,7 @@ import "math"
 // and nobody reports how much. The cross-correlation of the playback and the microphone with
 // whitened spectra (GCC-PHAT) has a sharp peak there, whoever else talks in the room.
 const (
-	searchSpan   = 1 << 14 // samples of the microphone per search, and the longest delay: 1.02 s
+	searchSpan   = 1 << 14 // samples of the microphone per search, and the longest delay: 1.02 s at 16 kHz
 	searchFFT    = 2 * searchSpan
 	searchKeep   = 0.6 // of the earlier searches' cross-spectrum
 	searchSure   = 14  // peak over the correlation's rms: taken at once
@@ -15,6 +15,7 @@ const (
 )
 
 type delaySearch struct {
+	rate         int
 	fft          *fft
 	work         []complex64
 	mic, ref     []float32
@@ -23,8 +24,8 @@ type delaySearch struct {
 	last         int // the previous likely peak, -1 = none
 }
 
-func newDelaySearch() *delaySearch {
-	return &delaySearch{fft: newFFT(searchFFT), work: make([]complex64, searchFFT),
+func newDelaySearch(rate int) *delaySearch {
+	return &delaySearch{rate: rate, fft: newFFT(searchFFT), work: make([]complex64, searchFFT),
 		mic: make([]float32, searchFFT), ref: make([]float32, searchFFT),
 		specM: make([]complex64, searchSpan+1), specR: make([]complex64, searchSpan+1),
 		cross: make([]complex64, searchSpan+1), last: -1}
@@ -39,7 +40,7 @@ func (s *delaySearch) reset() {
 // s.ref the latest searchFFT samples. Returns the delay, -1 while unsure.
 func (s *delaySearch) find() int {
 	s.fft.realPair(s.mic, s.ref, s.work, s.specM, s.specR)
-	const lo, hi = 200 * searchFFT / Rate, 6000 * searchFFT / Rate
+	lo, hi := 200*searchFFT/s.rate, 6000*searchFFT/Rate
 	for k := lo; k < hi; k++ {
 		m, r := s.specM[k], s.specR[k]
 		c := m * complex(real(r), -imag(r))
