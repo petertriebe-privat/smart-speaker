@@ -297,7 +297,9 @@ func (s *Session) onFunctionCall(name, arguments, callID string) {
 		same := s.conn == conn
 		s.mu.Unlock()
 		if !same { // another voice has taken over: it does not know the call
-			s.Notice("Result of "+name+", which the user asked for before your voice changed: "+out, false)
+			if name != "own_voice" {
+				s.Notice("Result of "+name+", which the user asked for before your voice changed: "+out, false)
+			}
 			return
 		}
 		s.sendResult(callID, out)

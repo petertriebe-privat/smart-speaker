@@ -43,9 +43,8 @@ const (
 	geminiReconnects = 5
 )
 
-const geminiDelegateNote = "\n\n# Delegating\nTo delegate means to call your function delegate with the complete task in " +
-	"German. Call it at once, in the same turn, for everything to be done or looked up, also while you are in the " +
-	"middle of something else. Never say that something is done, on, off or found before its result is there.\n"
+const geminiDelegateNote = "\n\n# Delegating with this speech model\n- To delegate, call your function delegate with the " +
+	"complete task in German.\n"
 
 type gemini struct {
 	profile voiceprofile.Profile
@@ -121,7 +120,7 @@ func (s *Session) geminiCreate(g *gemini, req Request) map[string]any {
 		instructions += geminiDelegateNote
 		create["tools"] = []any{delegateTool()}
 	}
-	create["system_instruction"] = instructions + characterNote
+	create["system_instruction"] = instructions
 	return create
 }
 
@@ -447,7 +446,7 @@ func (s *Session) geminiDelegate(callID string, arguments json.RawMessage) {
 	g := s.gem.Load()
 	s.runDelegate(args.Task, func(out string) {
 		if s.gem.Load() != g { // another voice has taken over (switch.go)
-			s.Notice("Result of what the user asked for before your voice changed: "+out, false)
+			s.Notice("Result of what the user asked for before your voice changed. Tell them only what is not about your voice; nothing else in it: stay silent. "+out, false)
 			return
 		}
 		s.geminiSend(map[string]any{"event_type": "function_result", "call_id": callID, "name": "delegate",

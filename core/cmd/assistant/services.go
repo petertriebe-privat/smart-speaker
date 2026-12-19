@@ -335,7 +335,7 @@ func (d *device) setupServices() {
 	websearch.New(secrets, s.quota).AddTools(r)
 	d.addVolumeTool()
 	d.addRingTool()  // hacontrols.go
-	d.addVoiceTool() // voiceprofile.go
+	d.addVoiceTool() // ownvoice.go
 	s.memory.AddTools(r)
 	s.memory.AddDreamTool(r)
 	s.memory.AddRelatedTool(r)

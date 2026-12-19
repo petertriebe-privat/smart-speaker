@@ -429,8 +429,15 @@ func TestReportWaits(t *testing.T) {
 	if r.ask = true; !g.void(r) {
 		t.Error("the question stands although the user went on")
 	}
-	for _, c := range [][2]string{{"Kurz.", "Kurz."}, {"Das Licht ist an. Der Rest hier ist viel zu lang dafür.", "Das Licht ist an."},
-		{"Um 14.30 Uhr kommt der Zug in Hamburg an. Mehr.", "Um 14.30 Uhr kommt der Zug in Hamburg an."}} {
+	busy := report{text: stillBusy, at: now}
+	if g.ear.listening = true; g.void(busy) {
+		t.Error("void while the backend works")
+	}
+	if g.ear.listening = false; !g.void(busy) {
+		t.Error("\"it takes a while\" after the result")
+	}
+	for _, c := range [][2]string{{"Kurz.", "Kurz."}, {"Das Licht ist an. Der Rest hier ist viel zu lang dafür.", "Das Licht ist an." + notAll},
+		{"Um 14.30 Uhr kommt der Zug in Hamburg an. Mehr.", "Um 14.30 Uhr kommt der Zug in Hamburg an." + notAll}} {
 		if got := firstSentences(c[0], 20); got != c[1] {
 			t.Errorf("%q", got)
 		}
@@ -438,7 +445,7 @@ func TestReportWaits(t *testing.T) {
 }
 
 func TestSpokenNote(t *testing.T) {
-	if got := spokenNote("System note, not from the user:  one\ntwo "); got != "one two" {
+	if got := spokenNote("System note, not from the user:  **one**\ntwo "); got != "one two" {
 		t.Errorf("%q", got)
 	}
 	if got := spokenNote(strings.Repeat("ä", 400)); len(got) > reportMax+8 {

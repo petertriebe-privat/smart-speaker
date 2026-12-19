@@ -58,18 +58,14 @@ const (
 	callFresh   = 15 * time.Second // a call this long after its result still means it
 )
 
-const duplexNote = "\n\n# Delegating (this replaces what is said about it above)\n" +
-	"You have no tools yourself. The house computer listens along, carries out every request of the user by itself " +
-	"and reports to you with a second voice that always begins with the word „" + reportWord + "“. Only you hear it, " +
-	"the user does not; it is never the user speaking. System notes reach you the same way.\n" +
-	"- When the user asks for something the house must do or look up: say one very short phrase that you are on it, " +
-	"then go on with the conversation or stay silent until the " + reportWord + ". Never say that something is done, " +
-	"on, off or found, and never state such facts, before its " + reportWord + " came.\n" +
-	"- When it comes, pass its content on at once in your own words, in one short sentence, without mentioning the " +
-	reportWord + ". If it asks something, ask the user.\n" +
-	"- Never begin a sentence with „" + reportWord + "“ yourself.\n" +
-	"- Call " + askHouse + " whenever the user asks for anything in the house or wants something looked up. Its result " +
-	"counts like a " + reportWord + "; often the " + reportWord + " comes instead of it.\n"
+// What stands after GPT Live's instructions, which are the same for every model, is kept to what this
+// one needs to work: each sentence more changed its character (19.12.2026). The persona, the
+// abilities and how to speak are all in there already.
+const duplexNote = "\n\n# Delegating with this speech model\n" +
+	"- To delegate, call " + askHouse + ". The backend also hears every request itself. Its results and all system notes " +
+	"can reach you as a voice that only you hear and that begins with „" + reportWord + "“: it is never the user. Pass it " +
+	"on in your own words.\n" +
+	"- Until a result has come, do not say that it is done and do not make it up.\n"
 
 func askHouseTool() map[string]any {
 	return map[string]any{"type": "function", "name": askHouse,
@@ -78,17 +74,12 @@ func askHouseTool() map[string]any {
 			"properties": map[string]any{"task": map[string]any{"type": "string", "description": "the complete task in German"}}}}
 }
 
-// Google's wording for the two behaviours (docs: live-api/duplex), to stand after the persona; without
-// its "collaborative partner" who offers "encouragement": that is another character.
-const duplexLively = "\nModel backchannel frequency: HIGH.\n- Actively emit ultra-brief (1-3 words, <= 800ms), " +
-	"context-relevant verbal backchannels that fit your personality (e.g., \"Mhm\", \"Verstehe\", \"So, so\") at natural clause " +
-	"boundaries while the user is speaking without spilling over into multi-word sentences or hijacking the floor.\n" +
-	"\nModel interruption frequency: HIGH.\n- While the user is speaking, proactively chime in to flag factual, " +
-	"math, scheduling, or safety issues early, to help finish a stalled word, or with a brief dry aside, always in " +
-	"your own character.\n"
-
-const duplexCalm = "\nModel backchannel frequency: LOW.\nModel interruption frequency: LOW.\n- Let the user finish; " +
-	"speak up in between only for something urgent.\n"
+// The headings Google's docs (live-api/duplex) give for the two behaviours, without their texts: these
+// describe another character ("collaborative partner", "encouragement"). "medium" adds nothing.
+const (
+	duplexLively = "\nModel backchannel frequency: HIGH.\nModel interruption frequency: HIGH.\n"
+	duplexCalm   = "\nModel backchannel frequency: LOW.\nModel interruption frequency: LOW.\n"
+)
 
 // ListenInstructions stand after the backend's instructions for Hooks.Listen.
 const ListenInstructions = "\n# You listen along\nEach message is the newest part of a spoken conversation between the " +
@@ -102,7 +93,7 @@ const ListenInstructions = "\n# You listen along\nEach message is the newest par
 	"or because you did not understand a word.\n" +
 	"- What the assistant says is no request and no proof: it may claim things it cannot know.\n" +
 	"- Small talk, stories, explanations and general knowledge (the voice assistant answers these itself), a request that is already done, a sentence that is clearly not finished " +
-	"(its rest comes with the next message), remarks about the assistant itself (but not a wish for another voice, or the question which there are: own_voice): answer exactly " + nothingToDo + ", without a tool. After a tool always report.\n" +
+	"(its rest comes with the next message), remarks about the assistant itself (it knows its present voice and that it can change it; own_voice only for a wish for another one, or for the list): answer exactly " + nothingToDo + ", without a tool. After a tool always report.\n" +
 	"- When the user says goodbye: end_call, then " + nothingToDo + ".\n"
 
 // duplexGreeting: what the model says first by itself: it takes no text for that later. Not when
@@ -415,7 +406,8 @@ func (s *Session) duplexHeard(g *gemini, text string) {
 	}
 	s.mu.Unlock()
 	switch {
-	case nothing && len(ran) > 0 && !slices.Contains(ran, "end_call"):
+	case nothing && slices.ContainsFunc(ran, func(name string) bool { return name != "end_call" && name != "own_voice" }):
+		// own_voice: the new voice speaks up itself, and which one it is now stands in the instructions
 		out, nothing = "Erledigt, worum der Nutzer gerade gebeten hat.", false // "NONE" after the tool (18.12.2026)
 	case strings.HasPrefix(out, "Error"):
 		out = "Das hat nicht geklappt, im Hintergrund gab es einen Fehler."
@@ -437,7 +429,7 @@ func (s *Session) duplexHeard(g *gemini, text string) {
 // spokenNote shortens a note written for GPT Live's text channel.
 func spokenNote(text string) string {
 	text = strings.TrimPrefix(strings.TrimSpace(text), "System note, not from the user:")
-	text = strings.Join(strings.Fields(text), " ")
+	text = strings.Join(strings.Fields(strings.NewReplacer("**", "", "`", "").Replace(text)), " ")
 	if len(text) > reportMax {
 		text = textutil.Prefix(text, reportMax) + " …"
 	}
@@ -460,8 +452,11 @@ func firstSentences(text string, limit int) string {
 	if end == 0 {
 		return text
 	}
-	return text[:end]
+	// else it takes the first part of a list for all of it (the voices, 19.12.2026)
+	return text[:end] + notAll
 }
+
+const notAll = " Das ist nicht alles."
 
 var sentenceEnd = regexp.MustCompile(`\p{L}{2}[.!?] `)
 
@@ -511,6 +506,9 @@ func (g *gemini) userTalks() bool {
 func (g *gemini) void(r report) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if r.text == stillBusy { // the result came while this one waited for a pause: it was told after it (19.12.2026)
+		return !g.ear.listening || len(g.reports) > 0
+	}
 	return r.ask && g.ear.userAt.After(r.at)
 }
 

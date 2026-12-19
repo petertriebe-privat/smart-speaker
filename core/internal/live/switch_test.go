@@ -17,8 +17,8 @@ func TestSwitch(t *testing.T) {
 	duplex := s.profileNext
 	s.Start(Request{Phone: true, Line: l, Reason: "x"})
 	first := google.conn()
-	if text := google.next("interaction.create")["system_instruction"].(string); !strings.Contains(text, "speech model Gemini Duplex") ||
-		!strings.Contains(text, "can be changed") || !strings.HasSuffix(text, characterNote) {
+	if text := google.next("interaction.create")["system_instruction"].(string); !strings.Contains(text, "# Your voice\n- Now: Gemini Duplex") ||
+		!strings.Contains(text, "You can change it") || !strings.HasPrefix(text, "PERSONA\n") {
 		t.Errorf("the model does not know its voice: %s", text)
 	}
 	say(t, first, created)
