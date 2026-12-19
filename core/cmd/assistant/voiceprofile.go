@@ -40,8 +40,23 @@ func (d *device) setPace(pace string) bool {
 	d.session.SetProfile(d.voiceProfile())
 	log.Printf("[Profile] pace: %s", pace)
 	d.saveHA(func(v *config.HAValues) { v.VoicePace = pace })
+	if d.ha != nil {
+		d.ha.Changed()
+	}
 	d.webProfiles()
 	return true
+}
+
+// paceNames: Home Assistant's for voiceprofile.Paces.
+var paceNames = []string{"Zurückhaltend", "Normal", "Lebhaft"}
+
+// pace: what is chosen, also while a model without one talks.
+func (d *device) pace() string {
+	chosen, _ := d.paceChoice.Load().(string)
+	if !slices.Contains(voiceprofile.Paces, chosen) {
+		chosen = ""
+	}
+	return cmp.Or(chosen, d.voiceProfile().Pace, "medium")
 }
 
 // paceCommand: ctl pace [low|medium|high].
@@ -117,6 +132,15 @@ func (d *device) profileEntities() []hamqtt.Entity {
 		Command: func(name string) { d.setProfile(false, name) },
 		Config: map[string]any{"name": "Sprachprofil", "icon": "mdi:account-voice", "options": names,
 			"entity_category": "config"}}}
+	selects = append(selects, hamqtt.Entity{Component: "select", Key: "voice_pace",
+		State: func() string { return paceNames[max(0, slices.Index(voiceprofile.Paces, d.pace()))] },
+		Command: func(name string) {
+			if i := slices.Index(paceNames, name); i >= 0 {
+				d.setPace(voiceprofile.Paces[i])
+			}
+		},
+		Config: map[string]any{"name": "Sprachtempo", "icon": "mdi:account-clock", "options": paceNames,
+			"entity_category": "config"}})
 	if !board.App {
 		selects = append(selects, hamqtt.Entity{Component: "select", Key: "call_profile",
 			State:   func() string { return d.callProfile().Name },

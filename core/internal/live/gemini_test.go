@@ -407,6 +407,36 @@ func TestMisheardReport(t *testing.T) {
 	}
 }
 
+// The backend's remarks stay out of the conversation, and a report waits for a pause in it.
+func TestReportWaits(t *testing.T) {
+	now := time.Now()
+	g := &gemini{}
+	if p := g.pause(now); p < time.Hour {
+		t.Errorf("pause %v before anyone spoke", p)
+	}
+	g.spoken(300 * time.Millisecond)
+	if p := g.pause(now); p > 0 {
+		t.Errorf("pause %v while the model speaks", p)
+	}
+	r := report{text: "Welche Lampe?", ask: true, at: now}
+	if g.void(r) {
+		t.Error("void before the user spoke")
+	}
+	g.heard(true, "Egal.", now.Add(time.Second))
+	if r.ask = false; g.void(r) {
+		t.Error("a result is never void")
+	}
+	if r.ask = true; !g.void(r) {
+		t.Error("the question stands although the user went on")
+	}
+	for _, c := range [][2]string{{"Kurz.", "Kurz."}, {"Das Licht ist an. Der Rest hier ist viel zu lang dafür.", "Das Licht ist an."},
+		{"Um 14.30 Uhr kommt der Zug in Hamburg an. Mehr.", "Um 14.30 Uhr kommt der Zug in Hamburg an."}} {
+		if got := firstSentences(c[0], 20); got != c[1] {
+			t.Errorf("%q", got)
+		}
+	}
+}
+
 func TestSpokenNote(t *testing.T) {
 	if got := spokenNote("System note, not from the user:  one\ntwo "); got != "one two" {
 		t.Errorf("%q", got)

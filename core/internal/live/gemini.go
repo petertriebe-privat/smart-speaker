@@ -54,7 +54,7 @@ type gemini struct {
 	done    chan struct{}
 	once    sync.Once
 	play    chan []int16
-	reports chan string // duplex.go
+	reports chan report // duplex.go
 
 	sendMu sync.Mutex // the microphone's stream: one chunk after the other
 	down   audio.Downsampler
@@ -98,7 +98,7 @@ func (s *Session) geminiConnect(ctx context.Context, p voiceprofile.Profile, req
 		return nil, nil, errors.New("GEMINI_API_KEY missing")
 	}
 	g := &gemini{profile: p, duplex: p.Duplex(), done: make(chan struct{}), play: make(chan []int16, 4096),
-		reports: make(chan string, 16), source: map[string]string{}}
+		reports: make(chan report, 16), source: map[string]string{}}
 	conn, id, err := s.geminiDial(ctx, s.geminiCreate(g, req), "interaction.created")
 	if err != nil {
 		return nil, nil, err
@@ -328,6 +328,9 @@ func (s *Session) geminiPlay(g *gemini) {
 		}
 		if err := s.out().Queue(pcm); err != nil {
 			log.Printf("[Warning] speaker: %v", err)
+		}
+		if peakOf(pcm) >= silencePeak {
+			g.spoken(s.out().Queued())
 		}
 	}
 }

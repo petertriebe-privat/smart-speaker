@@ -34,14 +34,22 @@ var (
 	duplexSentence = ms("DUPLEX_SENTENCE_REST_MS", 350) // the same after a full stop
 	duplexPatience = ms("DUPLEX_STILL_BUSY_MS", 2500)   // a tool runs longer: a report says so
 	duplexGap      = ms("DUPLEX_REPORT_GAP_MS", 500)    // the user is quiet this long before a report
-	duplexGapMax   = ms("DUPLEX_REPORT_GAP_MAX_MS", 4000)
+	// A report into the model's own sentence silences it for as long as the report lasts and longer:
+	// 5 to 12 s in the browser (19.12.2026). It waits for a pause, after duplexPause for a short one.
+	// A short report hardly disturbs and is wanted soon: it waits duplexShort at most.
+	duplexShort  = ms("DUPLEX_REPORT_SHORT_MS", 2500)
+	duplexPause  = ms("DUPLEX_REPORT_PAUSE_MS", 8000)
+	duplexGapMax = ms("DUPLEX_REPORT_GAP_MAX_MS", 20000)
 )
 
 const (
 	reportWord  = "Hausmeldung"
-	reportMax   = 300 // bytes, about 15 s
+	reportMax   = 300    // bytes, about 15 s
+	resultMax   = 180    // the same for a result: the model is silent while it listens
+	askWord     = "ASK:" // Hooks.Listen: a question back, or why it cannot be done
 	reportSpeed = 1.35
 	reportTries = 3
+	reportShort = 45                      // bytes, about 2 s
 	reportLead  = geminiRate / 4          // 250 ms before it begins: the rest is made meanwhile
 	reportEcho  = 1500 * time.Millisecond // the transcript is at most so far behind
 	stillBusy   = "Es dauert noch, es gibt noch kein Ergebnis."
@@ -88,10 +96,12 @@ const ListenInstructions = "\n# You listen along\nEach message is the newest par
 	"tools. Then answer with a bare report in German for the voice assistant, which words it for the user: the facts " +
 	"only, as few words as possible („Licht im Wohnzimmer an.“, „Morgen 4 Grad, ab 14 Uhr Regen.“), at most 20 words, " +
 	"no greeting, no humour, no formatting, whatever is said above about your tone.\n" +
-	"- You have to ask first, or it cannot be done: say that, as short.\n" +
+	"- You have to ask back before you can do it, or it cannot be done: answer " + askWord + " and that, as short. Only for " +
+	"something to be done or looked up, never to take part in the conversation, to correct the assistant, to apologise " +
+	"or because you did not understand a word.\n" +
 	"- What the assistant says is no request and no proof: it may claim things it cannot know.\n" +
 	"- Small talk, stories, explanations and general knowledge (the voice assistant answers these itself), a request that is already done, a sentence that is clearly not finished " +
-	"(its rest comes with the next message): answer exactly " + nothingToDo + ", without a tool. After a tool always report.\n" +
+	"(its rest comes with the next message), remarks about the assistant itself: answer exactly " + nothingToDo + ", without a tool. After a tool always report.\n" +
 	"- When the user says goodbye: end_call, then " + nothingToDo + ".\n"
 
 // duplexGreeting: what the model says first by itself: it takes no text for that later. Not when
@@ -142,9 +152,11 @@ type ear struct {
 	saidBy     string
 	userNew    bool // the user said something in it
 	userAt     time.Time
-	userEnd    bool      // it ends like a sentence
-	voiceAt    time.Time // the microphone heard the user
-	listening  bool      // the backend works on a part of it
+	userEnd    bool            // it ends like a sentence
+	voiceAt    time.Time       // the microphone heard the user
+	spokeTill  time.Time       // the model's voice is audible until then
+	echoed     strings.Builder // what it transcribed of the report
+	listening  bool            // the backend works on a part of it
 	thread     string
 
 	part   int         // counts the parts the backend got
@@ -196,6 +208,7 @@ func (g *gemini) heard(user bool, text string, now time.Time) bool {
 	by := "Assistant"
 	if user {
 		if e.ofReport(text, now) {
+			e.echoed.WriteString(text)
 			return false
 		}
 		by = "User"
@@ -365,7 +378,7 @@ func (s *Session) duplexHeard(g *gemini, text string) {
 				case <-finished:
 				case <-g.done:
 				case <-time.After(duplexPatience):
-					if !g.called() {
+					if !g.called() && g.pause(time.Now()) > duplexGap { // else it is heard that it goes on
 						g.report(stillBusy)
 					}
 				}
@@ -382,8 +395,14 @@ func (s *Session) duplexHeard(g *gemini, text string) {
 		log.Print("[Delegation] its session has ended: result dropped")
 		return
 	}
-	// an answer that long without a tool is an explanation the model gives itself
-	nothing := out == "" || len(ran) == 0 && len(out) > reportMax || strings.HasPrefix(strings.Trim(out, " .*„“\""), nothingToDo)
+	nothing := out == "" || strings.HasPrefix(strings.Trim(out, " .*„“\""), nothingToDo)
+	// without a tool only a question counts: the backend also joined in the conversation, and each
+	// remark silenced the model (19.12.2026). A call of ask_house gets any answer.
+	out, ask := strings.CutPrefix(out, askWord)
+	out = strings.TrimSpace(out)
+	if len(ran) == 0 && !ask && !g.called() {
+		nothing = true
+	}
 	s.mu.Lock()
 	if len(ran) > 0 {
 		s.working, s.lastActivity = false, time.Now()
@@ -406,7 +425,7 @@ func (s *Session) duplexHeard(g *gemini, text string) {
 		s.houseResult(id, out)
 	}
 	if !nothing && len(ids) == 0 {
-		g.report(out)
+		g.put(report{text: firstSentences(out, resultMax), ask: ask && len(ran) == 0, at: time.Now()})
 	}
 }
 
@@ -422,16 +441,74 @@ func spokenNote(text string) string {
 	return text
 }
 
-// report queues a note for the model's ear.
-func (g *gemini) report(text string) {
-	if text = spokenNote(text); text == "" {
+// firstSentences: as many whole ones as fit, at least the first.
+func firstSentences(text string, limit int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if len(text) <= limit {
+		return text
+	}
+	end := 0
+	for _, m := range sentenceEnd.FindAllStringIndex(text, -1) {
+		if end > 0 && m[1]-1 > limit {
+			break
+		}
+		end = m[1] - 1
+	}
+	if end == 0 {
+		return text
+	}
+	return text[:end]
+}
+
+var sentenceEnd = regexp.MustCompile(`\p{L}{2}[.!?] `)
+
+// report: a note for the model's ear.
+type report struct {
+	text string
+	ask  bool // a question back: void once the user has spoken again
+	at   time.Time
+}
+
+// report queues a note.
+func (g *gemini) report(text string) { g.put(report{text: text, at: time.Now()}) }
+
+func (g *gemini) put(r report) {
+	if r.text = spokenNote(r.text); r.text == "" {
 		return
 	}
 	select {
-	case g.reports <- text:
+	case g.reports <- r:
 	default:
-		log.Printf("[Report] too many, dropped: %.120s", text)
+		log.Printf("[Report] too many, dropped: %.120s", r.text)
 	}
+}
+
+// spoken: the model's voice reaches the loudspeaker, which still has queued to play.
+func (g *gemini) spoken(queued time.Duration) {
+	g.mu.Lock()
+	g.ear.spokeTill = time.Now().Add(queued)
+	g.mu.Unlock()
+}
+
+// pause: so long neither has spoken.
+func (g *gemini) pause(now time.Time) time.Duration {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return min(now.Sub(g.ear.userAt), now.Sub(g.ear.voiceAt), now.Sub(g.ear.spokeTill))
+}
+
+// userTalks: into their words no report goes, however long it takes.
+func (g *gemini) userTalks() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return time.Since(g.ear.voiceAt) < duplexGap
+}
+
+// void: the report is of no use any more.
+func (g *gemini) void(r report) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return r.ask && g.ear.userAt.After(r.at)
 }
 
 const reportVoice = "Read the entire user message aloud verbatim, in German, fast, flat and neutral like an " +
@@ -496,21 +573,21 @@ func (s *Session) duplexReports(g *gemini) {
 		select {
 		case <-g.done:
 			return
-		case text := <-g.reports:
-			s.tell(g, text)
+		case r := <-g.reports:
+			s.tell(g, r)
 		}
 	}
 }
 
 // tell speaks a report to the model.
-func (s *Session) tell(g *gemini, text string) {
-	started := time.Now()
+func (s *Session) tell(g *gemini, r report) {
+	text, started := r.text, time.Now()
 	var mu sync.Mutex
 	var pcm []int16
 	complete := false
 	if text == stillBusy {
-		if len(g.reports) > 0 {
-			return // the result is here
+		if len(g.reports) > 0 || g.pause(time.Now()) < duplexGap {
+			return // the result is here, or they talk
 		}
 		pcm, complete = busyAudio(), true
 	} else {
@@ -556,20 +633,30 @@ func (s *Session) tell(g *gemini, text string) {
 		words[w] = true
 	}
 	for try := 1; ; try++ {
-		// not into the user's words, but soon: the model waits for it
-		for until := time.Now().Add(duplexGapMax); time.Now().Before(until); {
-			g.mu.Lock()
-			quiet := min(time.Since(g.ear.userAt), time.Since(g.ear.voiceAt))
-			g.mu.Unlock()
-			if quiet > duplexGap {
+		// not into the user's words, nor the model's
+		longest := duplexGapMax
+		if len(text) <= reportShort {
+			longest = duplexShort
+		}
+		for since := time.Now(); time.Since(since) < longest || g.userTalks(); {
+			gap := duplexGap
+			if time.Since(since) > duplexPause {
+				gap /= 3
+			}
+			if g.pause(time.Now()) > gap {
 				break
 			}
 			if !wait(50 * time.Millisecond) {
 				return
 			}
 		}
+		if g.void(r) {
+			log.Printf("[Report] the user went on, dropped: %s", text)
+			return
+		}
 		g.mu.Lock()
 		g.ear.inReport, g.ear.voice, g.ear.words = false, false, words
+		g.ear.echoed.Reset()
 		g.mu.Unlock()
 		sent, cut := 0, false
 		for {
@@ -608,11 +695,18 @@ func (s *Session) tell(g *gemini, text string) {
 		}
 		length := time.Duration(sent) * time.Second / geminiRate
 		log.Printf("[Report] (ready in %.1f s, %.1f s long, user spoke into it: %v) %s", ready.Seconds(), length.Seconds(), cut, text)
+		if cut && text == stillBusy {
+			return
+		}
 		if !cut {
 			g.mu.Lock()
 			g.ear.told = g.ear.told || spokenNote(g.ear.last) == text
 			g.mu.Unlock()
-			wait(duplexGap)
+			wait(reportEcho)
+			g.mu.Lock()
+			echoed := g.ear.echoed.String()
+			g.mu.Unlock()
+			log.Printf("[Report] the model heard: %.200s", strings.TrimSpace(echoed))
 			return
 		}
 	}

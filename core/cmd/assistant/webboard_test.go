@@ -72,6 +72,18 @@ func TestSetProfile(t *testing.T) {
 	d.webKey("profile unknown")
 	d.webKey("pace low")
 	d.webKey("pace fast")
+	for _, e := range d.profileEntities() {
+		if e.Key == "voice_pace" {
+			if s := e.State(); s != "Zurückhaltend" {
+				t.Errorf("Home Assistant shows %q", s)
+			}
+			e.Command("Lebhaft")
+			if p := d.voiceProfile().Pace; p != "high" {
+				t.Errorf("set by Home Assistant: %q", p)
+			}
+			e.Command("Zurückhaltend")
+		}
+	}
 	if p := d.voiceProfile(); p.Pace != "low" || d.callProfile().Pace != "" {
 		t.Errorf("pace %q, phone %q", p.Pace, d.callProfile().Pace)
 	}

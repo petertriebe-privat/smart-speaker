@@ -89,6 +89,11 @@ Live 1 for dependable tools, telephony and languages other than English. Duplex 
   been spoken yet is dropped. The call itself starts nothing the backend has heard already, so nothing runs twice.
 - A report's transcript is not the user's. The model misheard one as "Ach nein, das Licht ist an", and the backend
   switched the light off: so what is transcribed during a report counts only if the microphone heard the user.
+- A report into the model's own sentence silences it, for 5 to 12 s with a long one (the first evening in the browser,
+  2026-12-19: "Ab sofort gibt es nur noch" … 10 s … "fundierte Antworten"). So a report over 45 bytes waits for a pause
+  of both, a short one 2.5 s at most; results are cut to whole sentences of about 180 bytes. Without a tool the backend
+  says nothing, except a question back (`ASK:`), which is void once the user has gone on: it used to join in the
+  conversation, and each remark was told up to three times. The log has what the model heard of each report.
 - The user goes first: when the microphone hears them, a report stops and is told again afterwards. Mixed, the model
   understood neither: it lost the user's question and made an answer up.
 - A tool that takes longer than 2.5 s gets a report that there is no result yet: left without word for 4 to 10 s, the
@@ -98,7 +103,7 @@ Result with the real session code and a stand-in house (three voices, 45 s each:
 while it explains a refrigerator): 9 of 9 requests done, none claimed before; done about 2.5 s after the request, told
 about 10 s after it. GPT Live tells it after about 2 to 6 s.
 
-**Pace** ("low", "medium", "high"; the page's third choice, `jarvis ctl pace`, kept whatever the voice; not for phone
+**Pace** ("low", "medium", "high"; the page's third choice, Home Assistant's select "Sprachtempo", `jarvis ctl pace`, kept whatever the voice; not for phone
 calls): GPT Live from 1.2 on gets it as `speech_eagerness`, how soon it answers in a pause. Duplex gets it as Google's
 instructions for how often it puts in a "mhm" and interrupts ("medium": none, the model's own way; "high" is its
 default here). Gemini Live 1 has nothing like it.
