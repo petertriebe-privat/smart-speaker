@@ -33,6 +33,7 @@ const (
 	gainFloor  = 0.01
 	readyERLE  = 8.0 // dB the filter must take away before the microphone may stay open
 	staleAfter = 12 * Rate / block
+	longPause  = 2 * Rate
 )
 
 // Canceller: feed it from one goroutine.
@@ -83,6 +84,8 @@ type Canceller struct {
 	second         []float64
 	stale          int
 	ready          bool
+	silent         int  // samples since the filter last saw playback
+	unproven       bool // playing again after a pause, the filter has not shown yet that it still fits
 	resets         int
 }
 
@@ -132,8 +135,10 @@ func (c *Canceller) Reset() {
 	c.resets++
 }
 
-// Ready: the echo is known well enough to leave the microphone open while the speaker plays.
-func (c *Canceller) Ready() bool { return c.ready }
+// Ready: the echo is known well enough to leave the microphone open while the speaker plays. After
+// a pause it has to prove that first: a Bluetooth speaker came back 9 ms later after 20 s of
+// silence, and the assistant heard its own first words (measured 2026-12-19).
+func (c *Canceller) Ready() bool { return c.ready && !c.unproven }
 
 // Delay of the echo in samples against the playback given to Process; -1 = not found yet.
 func (c *Canceller) Delay() int {
@@ -191,8 +196,13 @@ func (c *Canceller) block(mic, ref []float32) {
 	}
 	if c.active > 0 {
 		c.active--
+		if c.silent > longPause {
+			c.unproven, c.micSum, c.errSum = true, 0, 0
+		}
+		c.silent = 0
 		c.cancel(mic, c.b[:block])
 	} else {
+		c.silent += block
 		c.pass(mic)
 	}
 	copy(c.micOld, mic)
@@ -291,7 +301,11 @@ func (c *Canceller) judge(micE, errE float64) {
 	if c.micSum < 1e-7*block { // too quiet to tell; and to disturb anybody
 		return
 	}
-	c.second = append(c.second, 10*math.Log10(c.micSum/(c.errSum+1e-12)))
+	now := 10 * math.Log10(c.micSum/(c.errSum+1e-12))
+	if now >= readyERLE {
+		c.unproven = false
+	}
+	c.second = append(c.second, now)
 	if len(c.second) < Rate/block {
 		return
 	}

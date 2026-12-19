@@ -60,7 +60,7 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   ahead meanwhile, without audio. A promise to look something up that nothing followed is
   reminded, and the conversation waits for it instead of ending after 10 s.
 - Full-duplex speech with GPT Live, interruptible *(Echo: the DSP's echo cancellation; Echo Dot 2: in
-  software, `echo_cancel`, off until it is measured on the device; the M5 mutes
+  software, `echo_cancel`, off by default; the M5 mutes
   its microphone while it speaks)*; a backend model with the tools behind it.
 - Persona with adjustable cheekiness per person, child-friendly for children; name (`ASSISTANT_NAME`), voice and
   language from [shared/prompts](shared/prompts/).

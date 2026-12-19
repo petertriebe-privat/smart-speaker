@@ -144,6 +144,29 @@ func TestNoEchoNotReady(t *testing.T) {
 	}
 }
 
+// After a pause the speaker plays a little later than before: the microphone stays shut until the
+// filter fits again.
+func TestAfterPauseProvesItselfFirst(t *testing.T) {
+	c := New(false)
+	ref := speech(8, 12, 120)
+	run(c, inRoom(ref, 3000), ref)
+	if !c.Ready() {
+		t.Fatal("did not learn the room")
+	}
+	quiet := make([]float32, 5*Rate)
+	run(c, quiet, quiet)
+	again := speech(9, 10, 120)
+	mic := inRoom(again, 3150)
+	run(c, mic[:Rate/2], again[:Rate/2])
+	if c.Ready() {
+		t.Error("open although the old filter does not fit")
+	}
+	run(c, mic[Rate/2:], again[Rate/2:])
+	if !c.Ready() {
+		t.Errorf("stays shut (%.1f dB)", c.Reduction())
+	}
+}
+
 // Another speaker takes over (Bluetooth dropped): the new delay is found.
 func TestNewDelayAfterReset(t *testing.T) {
 	c := New(false)

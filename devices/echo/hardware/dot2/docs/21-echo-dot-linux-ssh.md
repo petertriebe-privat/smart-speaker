@@ -128,18 +128,19 @@ Countermeasures: `no_lead` in its `device.json` (never takes the lead role); the
 
 Peer name, Spotify name and room have been set since 2026-10-20 (household values, not published here).
 
-Open (#72): the echo cancellation measured on the device and beamforming of the seven microphones (then barge-in and wake word over music), trained wake word model of the second Echo, Tailscale, fix room and ring alignment.
+Open (#72): the echo cancellation with the Dot's own speaker, high volume and music, and beamforming of the seven microphones (then barge-in and wake word over music), trained wake word model of the second Echo, Tailscale, fix room and ring alignment.
 
 ### Echo cancellation in software
 
-Why: with the echo gate the Dot hears nothing while it talks; in a long answer a question in between is lost (seen 2026-12-19 with Gemini Live Duplex). State 2026-12-19: written and tested on the PC, **not yet measured on the device with real sound**, therefore off (`echo_cancel` in `device.json`, `ctl aec on` until the next start).
+Why: with the echo gate the Dot hears nothing while it talks; in a long answer a question in between is lost (seen 2026-12-19 with Gemini Live Duplex). Switched on with `echo_cancel` in `device.json` (default off), or with `ctl aec on` until the next start.
 
 - **Reference:** the mix of our playback loop, brought to 16 kHz, not the loopback channels 7/8: those are silent while the Bluetooth speaker plays.
 - **Delay:** found by cross-correlation (GCC-PHAT, up to 1 s), because the Bluetooth path reports none. Searched again after a lost capture buffer or a change between the Bluetooth speaker and the Dot's own.
 - **Filter:** partitioned-block frequency-domain Kalman filter, 288 ms. It holds still while the user talks over the echo. Behind it a suppressor for what is left. The microphone comes 28 ms later.
-- **Echo gate:** stays on as the fallback. It opens while the filter takes away at least 8 dB (`ctl status`: `echo_cancel=ready,<delay>,<dB>`). After a start the Dot has to talk for about 5 s until then; afterwards it knows the room, across conversations.
+- **Echo gate:** stays on as the fallback. It opens while the filter takes away at least 8 dB (`ctl status`: `echo_cancel=ready,<delay>,<dB>`). After a start the Dot has to talk for about 5 s until then; afterwards it knows the room, across conversations. After more than 2 s without playback it has to prove itself first: 0.1 s when the filter still fits, 1.3 s when the Bluetooth delay had moved.
 - **Cost:** 10 s of audio take 1.9 s of one of the three cores (19 %), only while something plays.
-- **Simulated room** (`core/cmd/aeccheck`, voice recordings, echo 10 dB louder than the user): echo 35 dB lower with a distorting speaker, 27 dB with a Bluetooth clock 20 ppm off, 18 dB with 50 ppm and a long reverb. The last may be too little; whether it occurs, only the device tells.
+- **Measured on the device** (2026-12-19, Bluetooth speaker, volume 40, a conversation of two minutes with Gemini Live Duplex): delay 198 ms, after a pause of 20 s 207 ms. The echo was at -30 to -45 dB in the microphone and at -60 to -75 dB behind the canceller (the quiet room: -68 dB), the filter alone took away 20-25 dB. The user's questions and "mhm" over the story all arrived and were answered. Once, after that pause, the assistant heard its own first words; since then the proof after a pause. Not measured: the Dot's own speaker, high volume, music.
+- **Simulated room** (`core/cmd/aeccheck`, voice recordings, echo 10 dB louder than the user): echo 35 dB lower with a distorting speaker, 27 dB with a Bluetooth clock 20 ppm off, 18 dB with 50 ppm and a long reverb.
 
 Measuring: `ctl aec on`, let it talk, meanwhile `ctl aecrec 60` (written to `/run/jarvis/aec.wav`, RAM; it contains what the room said: delete it afterwards), copy the file and run `go run ./cmd/aeccheck -v aec.wav` in `core/`.
 

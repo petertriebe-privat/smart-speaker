@@ -59,9 +59,13 @@ func main() {
 	c := aec.New(false)
 	cleaned := make([]float32, len(mic))
 	const step = 320
-	began := time.Now()
+	began, open := time.Now(), false
 	for i := 0; i+step <= len(mic); i += step {
 		c.Process(mic[i:i+step], ref[i:i+step], cleaned[i:i+step])
+		if *each && c.Ready() != open {
+			open = !open
+			fmt.Printf("%6.2f s  microphone open while the speaker plays: %v\n", float64(i)/aec.Rate, open)
+		}
 		if sec := i / aec.Rate; *each && i%aec.Rate == 0 && sec > 0 {
 			from := i - aec.Rate
 			line := fmt.Sprintf("%3d s  mic %6.1f dB  cleaned %6.1f dB  filter %5.1f dB  delay %4d ms  ready %v", sec,
