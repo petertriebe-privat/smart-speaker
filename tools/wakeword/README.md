@@ -121,10 +121,12 @@ python tools/wakeword/pack.py E:/wakeword-work    # features/ -> wakeword-featur
 - Upload the archive to the folder `wakeword` in Google Drive. It holds spectrograms, no recordings,
   but they are made from the household's voices: never share the folder. The negative features come
   from Hugging Face on the Colab machine itself.
-- The runtime needs High-RAM (a validation takes up to 13 GB), which needs compute units.
+- A plain T4 runtime (12.7 GB of memory) is enough: a validation on the halved ambient set peaks at 6.3 GB
+  (measured on a CPU with made-up features of the same length). High-RAM was selected on 27.12.2026, but
+  Colab gave a plain T4 anyway, also in place of an L4.
 - The first run only measures: `train.py <name> 500 speed` on the GPU and on the CPU of the same machine.
   The model is small and the batches are picked in Python on the CPU, so the GPU may gain little; then
-  a CPU runtime with High-RAM does it for fewer units. Not measured on a Colab GPU yet (27.12.2026).
+  a CPU runtime does it for fewer units. Not measured on a Colab GPU yet (27.12.2026).
 - `FULL_TRAINING` trains. `colab_run.py` copies the run to Drive every minute; started again on a new
   machine with the same name it goes on from the last checkpoint, whose step it reads from the
   optimizer (it counts on over a resumed run).
