@@ -368,6 +368,7 @@ class ServerTest(unittest.TestCase):
         self.now = T0 + timedelta(minutes=5)
         self.src = FakeSources()
         self.hints = []
+        self.timers = []
         server.state = server.State(self.tmp.name, get_json=self.src, clock=lambda: self.now, hints=FakeHints(self.hints),
                                     get_text=self.src)  # fails on any URL it does not know
         server.state.quotes.pause = 0
@@ -377,6 +378,8 @@ class ServerTest(unittest.TestCase):
         self.client.__enter__()
 
     def tearDown(self):
+        for t in self.timers:  # a push still writing its files would race the cleanup
+            t.join()
         self.client.__exit__(None, None, None)
         server.state.research.store.close()
         self.tmp.cleanup()
@@ -439,6 +442,7 @@ class ServerTest(unittest.TestCase):
     def pi_later(self, body, delay=0.3):
         """The Pi answering while a login tool waits."""
         t = threading.Timer(delay, lambda: asyncio.run(server.state.receive(body)))
+        self.timers.append(t)
         t.start()
         return t
 
