@@ -6,7 +6,7 @@ word "Jarvis"; for another word the spellings, sound-alikes and takes change, th
 
 An own microWakeWord model for "Jarvis" alone, trained on the household's voices as the Echo hears
 them (BMicsOut, the DSP's processed signal) plus synthetic voices. Detection runs on the devices;
-the PC only trains. Sample generation and features run natively on Windows; **the training runs in
+the PC (or Google Colab, below) only trains. Sample generation and features run natively on Windows; **the training runs in
 Docker** (TensorFlow on the CPU: 10 000 steps take ~45 minutes on an i7-4790K, half of it the
 validations, since 27.10.2026 every 1000 steps).
 
@@ -101,12 +101,38 @@ sh tools/wakeword/pipeline.sh v1 10000          # features, training (Docker), e
 | `cut_tv.py` | a long TV recording in the room as negatives (3 s pieces) and test blocks |
 | `prepare.py` | microWakeWord's features: synthetic with full augmentation, real takes lightly (they carry the room and the DSP) and repeated 10x |
 | `train.py` | mixednet as in microWakeWord's notebook, int8 streaming export, manifest `jarvis.json`; `checkpoints` exports every validation's weights to pick one with the field clips |
+| `pack.py`, `colab.ipynb`, `colab_run.py` | the training on Google Colab instead of the PC (below) |
 | `evaluate.py` | the Echo's Go detector (`cmd/wakeeval`) over whole sessions: takes heard and false detections per cutoff |
 | `reference.py` | LiteRT reference data for `go test ./internal/wakeword -run Reference` with a new model |
 
 Spellings (20.10.2026): German Piper voices say "Jarvis" as "Jarwis"; spelled "Dschaarvis" or
 "Dschahrwis" they score 0.8-1.0. The English generator says "Jarvis" itself (1.00). The MLS voices
 babble (3.7-4.8 s for two words) and are left out.
+
+## The training on Google Colab
+
+`colab.ipynb` runs `train.py` on a Colab machine, so the PC does not carry the load; samples, features
+and the evaluation stay on the PC. [Open it in Colab](https://colab.research.google.com/github/petertriebe-privat/smart-speaker/blob/main/tools/wakeword/colab.ipynb).
+
+```sh
+python tools/wakeword/pack.py E:/wakeword-work    # features/ -> wakeword-features.zip
+```
+
+- Upload the archive to the folder `wakeword` in Google Drive. It holds spectrograms, no recordings,
+  but they are made from the household's voices: never share the folder. The negative features come
+  from Hugging Face on the Colab machine itself.
+- The runtime needs High-RAM (a validation takes up to 13 GB), which needs compute units.
+- The first run only measures: `train.py <name> 500 speed` on the GPU and on the CPU of the same machine.
+  The model is small and the batches are picked in Python on the CPU, so the GPU may gain little; then
+  a CPU runtime with High-RAM does it for fewer units. Not measured on a Colab GPU yet (27.12.2026).
+- `FULL_TRAINING` trains. `colab_run.py` copies the run to Drive every minute; started again on a new
+  machine with the same name it goes on from the last checkpoint, whose step it reads from the
+  optimizer (it counts on over a resumed run).
+- The model lies in `wakeword/models/<name>/` on Drive. Copy it to `E:/wakeword-work/models/` and compare
+  it as always; `best_weights` is never deployed unchecked.
+
+Tried on 27.12.2026 without Colab: every cell on a CPU with made-up features, a run started again from
+its checkpoint at step 1000 of 2100, and the model in `wakeeval`.
 
 ## From real use: false detections and real hits (v3)
 

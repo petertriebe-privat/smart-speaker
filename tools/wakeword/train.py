@@ -10,6 +10,8 @@
                                                        validation (or every <every> steps) to
                                                        models/<name>/steps/jarvis-<step>.tflite, to pick
                                                        one with the household's held-out clips
+    python train.py <work_dir> <name> <steps> speed    measure only: <steps> steps and one validation, and
+                                                       what a run of 30000 would take; no model
 
 Uses the features of prepare.py and microWakeWord's negative datasets. The model is microWakeWord's
 mixednet as in its notebook: the same layers as the stock hey_jarvis, so the Echo's Go interpreter
@@ -140,9 +142,10 @@ BATCH = re.compile(r"Validation Batch #(\d+): Accuracy = ([\d.]+); Recall = ([\d
                    r"Precision = ([\d.]+); Loss = ([\d.]+); Mini-Batch #(\d+)")
 
 
-def run_with_progress(cmd, steps, log_path, every=15.0):
+def run_with_progress(cmd, steps, log_path, every=15.0, times=None):
     """Runs the training; its full output goes to log_path, the console gets one line every `every`
-    seconds (microWakeWord overwrites one line with \\r per mini-batch) and the validations."""
+    seconds (microWakeWord overwrites one line with \\r per mini-batch) and the validations. times
+    (a dict) gets when each step ended and, as "validated", when the last validation did."""
     env = dict(os.environ, PYTHONUNBUFFERED="1")
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
     started, last_print, line = time.time(), 0.0, b""
@@ -163,6 +166,8 @@ def run_with_progress(cmd, steps, log_path, every=15.0):
                 if first_step is None:
                     first_step, started = step, time.time()
                 now = time.time()
+                if times is not None:
+                    times[step] = now
                 if now - last_print >= every:
                     last_print = now
                     rate = (step - first_step) / max(1e-6, now - started)
@@ -170,9 +175,24 @@ def run_with_progress(cmd, steps, log_path, every=15.0):
                     print(f"{time.strftime('%H:%M:%S')}  step {step}/{steps} ({100 * step / steps:.0f} %)  "
                           f"loss {float(m.group(5)):.4f}  recall {float(m.group(3)):.2f}  "
                           f"precision {float(m.group(4)):.2f}  {rate:.1f} steps/s  ~{eta:.0f} min left", flush=True)
-            elif "Step" in text and ("Validation" in text or "rate" in text) or "Error" in text or "Traceback" in text:
+                continue
+            if times is not None and "(nonstreaming): Validation" in text:
+                times["validated"] = time.time()
+            if "Step" in text and ("Validation" in text or "rate" in text) or "Error" in text or "Traceback" in text:
                 print(time.strftime("%H:%M:%S"), text.strip()[:400], flush=True)
     return p.wait()
+
+
+def speed_summary(times, steps, full=30000):
+    """Steps per second without the start (graph building, the first tenth) and the validation's
+    seconds, from run_with_progress's times; what a run of `full` steps and its second phase takes."""
+    first = max(1, steps // 10)
+    rate = (steps - first) / (times[steps] - times[first])
+    validation = times["validated"] - times[steps]
+    total = full + full // 2
+    minutes = (total / rate + total / EVAL_INTERVAL * validation) / 60
+    return (f"speed: {rate:.1f} steps/s, a validation {validation:.0f} s; "
+            f"a run of {full} ({total} steps with phase two): ~{minutes:.0f} min")
 
 
 def main():
@@ -187,6 +207,11 @@ def main():
             cfg = yaml.safe_load(f)
     else:
         cfg = config(work, name, steps, done)
+        if mode == "speed":
+            if not 10 <= steps < EVAL_INTERVAL:
+                sys.exit(f"speed: 10 to {EVAL_INTERVAL - 1} steps")
+            cfg["training_steps"] = [steps]
+            shutil.rmtree(cfg["train_dir"], ignore_errors=True)  # an earlier measurement
         missing = [x["features_dir"] for x in cfg["features"] if not os.path.isdir(x["features_dir"])]
         if missing:  # a trial run before all features are made
             print("left out (not made yet):", ", ".join(missing))
@@ -194,20 +219,25 @@ def main():
         with open(cfg_path, "w") as f:
             yaml.dump(cfg, f)
 
-    def run(train, weights, log):
+    def run(train, weights, log, times=None):
         cmd = [sys.executable, "-m", "microwakeword.model_train_eval", f"--training_config={cfg_path}",
                "--train", "1" if train else "0", "--restore_checkpoint", "1",
                "--test_tf_nonstreaming", "0", "--test_tflite_nonstreaming", "0",
                "--test_tflite_nonstreaming_quantized", "0", "--test_tflite_streaming", "0",
-               "--test_tflite_streaming_quantized", "1", "--use_weights", weights,
+               "--test_tflite_streaming_quantized", "0" if times is not None else "1", "--use_weights", weights,
                "mixednet", "--pointwise_filters", "64,64,64,64", "--repeat_in_block", "1, 1, 1, 1",
                "--mixconv_kernel_sizes", "[5], [7,11], [9,15], [23]", "--residual_connection", "0,0,0,0",
                "--first_conv_filters", "32", "--first_conv_kernel_size", "5", "--stride", "3"]
-        if run_with_progress(cmd, sum(cfg["training_steps"]), os.path.join(work, log)) != 0:
+        if run_with_progress(cmd, sum(cfg["training_steps"]), os.path.join(work, log), times=times) != 0:
             sys.exit("training failed: see the log")
         return os.path.join(work, "trained_models", name, "tflite_stream_state_internal_quant",
                             "stream_state_internal_quant.tflite")
 
+    if mode == "speed":
+        times = {}
+        run(True, "best_weights", f"speed_{name}.log", times)
+        print(speed_summary(times, steps), flush=True)
+        return
     out = os.path.join(work, "models", name)
     if mode == "checkpoints":
         # microWakeWord saves the weights of every validation: train/<best so far>_weights_<step>

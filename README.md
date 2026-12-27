@@ -39,7 +39,7 @@ The assistant is what the household makes of it:
   which goes to the Echo's state directory as `persona.json`.
 - **Wake word:** the built-in model is "Hey Jarvis" (microWakeWord by Kevin Ahrendt / esphome). An
   own model is set with `wake_model` in the device settings and trained with
-  [tools/wakeword](tools/wakeword/).
+  [tools/wakeword](tools/wakeword/), on the PC or on Google Colab.
 - **Language:** German today; the prompts are in [shared/prompts](shared/prompts/).
 
 ## Features

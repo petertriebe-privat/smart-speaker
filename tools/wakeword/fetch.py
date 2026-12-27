@@ -1,6 +1,8 @@
 """Downloads what the wake word training needs into the work directory (#61).
 
-    python fetch.py [work_dir]      (default E:/wakeword-work)
+    python fetch.py [work_dir]             (default E:/wakeword-work)
+    python fetch.py <work_dir> negatives   only the negative features: all the training itself needs
+                                           besides prepare.py's sets (colab.ipynb)
 
 - Piper voices for synthetic positives: the German ones (mls has many speakers) and the English
   LibriTTS-R generator (904 speakers, mixable) of piper-sample-generator.
@@ -43,8 +45,23 @@ def fetch(url, path):
     os.replace(tmp, path)
 
 
+def negatives(work):
+    """microWakeWord's precomputed negative features."""
+    for n in NEGATIVES:
+        z = os.path.join(work, "downloads", n + ".zip")
+        fetch(f"{HF}/datasets/kahrendt/microwakeword/resolve/main/{n}.zip", z)
+        target = os.path.join(work, "negative_datasets")
+        if not os.path.isdir(os.path.join(target, n)):
+            print("unpacking", n, flush=True)
+            with zipfile.ZipFile(z) as f:
+                f.extractall(target)
+
+
 def main():
     work = sys.argv[1] if len(sys.argv) > 1 else "E:/wakeword-work"
+    if sys.argv[2:] == ["negatives"]:
+        negatives(work)
+        return
     for v in VOICES:
         name = v.rsplit("/", 1)[1]
         for ext in (".onnx", ".onnx.json"):
@@ -57,14 +74,7 @@ def main():
         if not os.path.exists(cfg):
             with open(os.path.join(models, g + ".pt.json"), "rb") as src, open(cfg, "wb") as dst:
                 dst.write(src.read())
-    for n in NEGATIVES:
-        z = os.path.join(work, "downloads", n + ".zip")
-        fetch(f"{HF}/datasets/kahrendt/microwakeword/resolve/main/{n}.zip", z)
-        target = os.path.join(work, "negative_datasets")
-        if not os.path.isdir(os.path.join(target, n)):
-            print("unpacking", n, flush=True)
-            with zipfile.ZipFile(z) as f:
-                f.extractall(target)
+    negatives(work)
     # AudioSet (the notebook's bal_train09.tar) moved to parquet files of ~690 MB: left out for now;
     # the background noise is FMA music and the household's own TV and music recordings.
     fma = os.path.join(work, "downloads", "fma_xs.zip")
