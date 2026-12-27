@@ -125,15 +125,21 @@ python tools/wakeword/pack.py E:/wakeword-work    # features/ -> wakeword-featur
   (measured on a CPU with made-up features of the same length). High-RAM was selected on 27.12.2026, but
   Colab gave a plain T4 anyway, also in place of an L4.
 - The first run only measures: `train.py <name> 500 speed` on the GPU and on the CPU of the same machine.
-  The model is small and the batches are picked in Python on the CPU, so the GPU may gain little; then
-  a CPU runtime does it for fewer units. Not measured on a Colab GPU yet (27.12.2026).
+  Measured on 27.12.2026 with the household's features on a T4 runtime (2 CPU threads): GPU 4.5 steps/s
+  and 47 s a validation (the first one, with the GPU's start), CPU 3.7 steps/s and 25 s. A run of 30000
+  (45 000 steps) takes 3.4 to 3.7 h either way, and about 4.5 compute units on the T4 (1.32 an hour). The
+  batches are picked in Python on the CPU, probably the bottleneck: the GPU hardly helps, and the PC was
+  faster (8.6 steps/s). Colab is worth it to spare the PC, not for speed.
+- Installing, copying and unpacking take about 10 minutes and 61 GB of the runtime's disk. Colab ends an
+  idle runtime and may ask for a captcha; both were seen on 27.12.2026.
 - `FULL_TRAINING` trains. `colab_run.py` copies the run to Drive every minute; started again on a new
   machine with the same name it goes on from the last checkpoint, whose step it reads from the
   optimizer (it counts on over a resumed run).
 - The model lies in `wakeword/models/<name>/` on Drive. Copy it to `E:/wakeword-work/models/` and compare
   it as always; `best_weights` is never deployed unchecked.
 
-Tried on 27.12.2026 without Colab: every cell on a CPU with made-up features, a run started again from
+On Colab only the measurement has run so far (27.12.2026), no full training. Tried without Colab:
+every cell on a CPU with made-up features, a run started again from
 its checkpoint at step 1000 of 2100, and the model in `wakeeval`.
 
 ## From real use: false detections and real hits (v3)
