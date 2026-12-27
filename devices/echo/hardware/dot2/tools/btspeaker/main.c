@@ -5,7 +5,8 @@
 //   btspeaker play <addr>           streams s16le stereo PCM from stdin at the negotiated rate
 //                                   (printed as "STREAMING rate=<hz>"); silence while stdin is dry.
 //                                   Runs until stdin closes: connectable, so the speaker may connect
-//                                   itself, and connecting out again every 15 s.
+//                                   itself, and connecting out again after 15 s, then ever
+//                                   more rarely (up to 10 min) while it stays away.
 //
 // Options before the command: -d <dir> for the link keys (default /data/jarvis/bt), -b <addr> for
 // the Dot's own address (default: the WiFi MAC + 1, as the chip comes up with a placeholder),
@@ -40,7 +41,12 @@
 #define PREFERRED_RATE 48000
 #define INQUIRY_1280MS 9 // 11.5 s
 #define CONNECT_TIMEOUT_MS 30000
-#define RETRY_MS 15000      // play: connecting out again after a failure (inside a pairing window)
+#define RETRY_MS 15000      // play: connecting out again after the first failure (inside a pairing window)
+#define RETRY_MAX_MS 600000 // play: doubled after each further failure up to this; the speaker connects itself too
+// Paging a speaker that is away takes the radio from the WiFi (one chip): BTstack's 15 s
+// (measured: 31 s) every 15 s left the assistant without a network. 2.56 s reach a speaker that
+// listens every 1.28 s.
+#define PAGE_TIMEOUT_SLOTS 0x1000 // * 0.625 ms
 #define RECONNECT_MS 3000   // play: after a link that worked dropped
 #define FIFO_BYTES (48000 * 4 / 2) // 0.5 s of stereo s16
 
@@ -98,6 +104,7 @@ static struct {
 
 static btstack_timer_source_t deadline;
 static btstack_timer_source_t retry;
+static uint32_t retry_ms = RETRY_MS; // the wait after the next failure
 static int exit_code;
 static bool shutting_down;
 
@@ -433,8 +440,13 @@ static void a2dp_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet,
         if (status != ERROR_CODE_SUCCESS) {
             printf("ERROR connect status=0x%02x\n", status);
             m.a2dp_cid = 0;
-            if (mode == MODE_PLAY) connect_later(RETRY_MS);
-            else shutdown_with(3);
+            if (mode == MODE_PLAY) {
+                printf("RETRY in %" PRIu32 " s\n", retry_ms / 1000);
+                connect_later(retry_ms);
+                retry_ms = retry_ms > RETRY_MAX_MS / 2 ? RETRY_MAX_MS : 2 * retry_ms;
+            } else {
+                shutdown_with(3);
+            }
             break;
         }
         btstack_run_loop_remove_timer(&retry);
@@ -477,6 +489,7 @@ static void a2dp_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet,
         break;
     case A2DP_SUBEVENT_STREAM_STARTED:
         btstack_run_loop_remove_timer(&deadline);
+        retry_ms = RETRY_MS;
         printf("STREAMING rate=%d\n", m.rate);
         fflush(stdout);
         start_audio();
@@ -703,6 +716,7 @@ int main(int argc, const char *argv[]) {
     gap_set_class_of_device(0x5a020c); // a phone: sinks take sources of that kind
     gap_discoverable_control(0);
     gap_connectable_control(mode == MODE_PLAY);
+    if (mode == MODE_PLAY) gap_set_page_timeout(PAGE_TIMEOUT_SLOTS);
     gap_ssp_set_io_capability(SSP_IO_CAPABILITY_NO_INPUT_NO_OUTPUT);
     gap_ssp_set_auto_accept(1);
     gap_set_bondable_mode(1);
