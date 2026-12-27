@@ -130,6 +130,12 @@ Peer name, Spotify name and room have been set since 2026-10-20 (household value
 
 Open (#72): the echo cancellation with the Dot's own speaker, high volume and music, and beamforming of the seven microphones (then barge-in and wake word over music), trained wake word model of the second Echo, Tailscale, fix room and ring alignment.
 
+### A missing Bluetooth speaker took the WiFi down (measured 2026-12-27)
+
+WiFi and Bluetooth share one chip. When the Bluetooth speaker went away, `btspeaker` searched for it (paged) for about 31 s, waited 15 s and started again, for 11 hours: about 55 network timeouts an hour (DNS, OpenAI, Home Assistant) against almost none in the eight days before, conversations failing with a yellow ring, SSH dropping. The signal was good all the time (-58 dBm), and the errors ended when the speaker connected itself. It looks like bad WiFi reception, so check the log first: `[Bluetooth] ERROR connect status=0x04` (page timeout) over and over.
+
+Since then the helper searches only briefly (page timeout 2.56 s) and waits longer after every failure: 15 s, 30 s, 1 min and so on up to 10 min (`[Bluetooth] RETRY in <n> s`), again from 15 s once the speaker has played. The Dot stays connectable, so a speaker that comes back can connect itself at any time.
+
 ### Echo cancellation in software
 
 Why: with the echo gate the Dot hears nothing while it talks; in a long answer a question in between is lost (seen 2026-12-19 with Gemini Live Duplex). Switched on with `echo_cancel` in `device.json` (default off), or with `ctl aec on` until the next start.
