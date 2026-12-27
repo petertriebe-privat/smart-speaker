@@ -115,7 +115,9 @@ not the transport, is the trust. The devices fetch from here once they update th
   installer, overlay, microphone), checks that the app runs and that a stick's own Jarvis logs
   `starting, version <version>`, rolls a failed stick back to the release it ran (`adb install
   -d`: an older versionCode; the sticks run debug builds), and reports in Telegram. The
-  catch-up reads the installed `versionName`. Before the releases the app the sticks ran was
+  catch-up reads the installed `versionName`. It also records each stick's Android id
+  (`firetv-state.json`: `ids`): a new one means a factory reset, and what was recorded about the
+  stick is dropped, so it gets the release again once `install.sh` has set it up. Before the releases the app the sticks ran was
   pulled from a stick as `builds/firetv/baseline.apk` (`firetv-state.json`: `{"deployed":
   "baseline"}`): the first release can roll back to it.
 - A release that failed nowhere counts as good even when no device answered (all switched off,

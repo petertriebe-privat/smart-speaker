@@ -245,7 +245,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   with content on the screen; joins the Echos (peer link, Home Assistant device) or works without
   them; Fire TV's Alexa can be switched off. The stick keeps itself working after a restart
   (Alexa's voice app off again, the microphone granted, over Home Assistant's ADB), and the
-  primary device starts the app on a stick where it does not run.
+  primary device starts the app on a stick where it does not run. Set up again after a factory
+  reset, it takes the place of its former Home Assistant device and gets the releases again.
 - An assistant of its own on an Android phone *(Phone, first version, #75)*: the same program in the
   app, never the household's primary; the Fire TV's HUD and 3D hologram upright, the hologram on
   top, the conversation and the assistant's cards below it; its button at the bottom: tap it to talk

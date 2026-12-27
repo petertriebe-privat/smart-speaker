@@ -9,7 +9,9 @@
 #
 # The stick needs ADB debugging on (Settings > My Fire TV > Developer options); the first
 # connection asks on the TV to allow this computer. The secrets (MQTT broker, and with --core all
-# of them) come from local/secrets.json (core/tools/make_secrets.py).
+# of them) come from local/secrets.json (core/tools/make_secrets.py). With --core on a stick without
+# the app, the Home Assistant device it had before a factory reset is removed (forget_stick.py, needs
+# paho-mqtt).
 # Environment: ANDROID_HOME (default E:\Android\sdk), JAVA_HOME_17: a JDK 17 (default E:\Android\jdk17),
 # SKIP_BUILD=1 to install the last build.
 set -e
@@ -58,6 +60,16 @@ if [ -z "$mqtt_url" ]; then
 fi
 
 "$adb" connect "$target" >/dev/null
+# A first setup, or one after a factory reset: the stick's former Home Assistant device goes first,
+# else the new one's entities get "_2" (the Android id, and with it the device, is a new one).
+fresh=
+if [ -n "$core" ]; then
+    "$adb" -s "$target" shell true # not connected or not allowed on the TV: stop here, not as "no app"
+    "$adb" -s "$target" shell pm path $pkg | grep -q . || fresh=1
+fi
+if [ -n "$fresh" ]; then
+    python "$(cygpath -w "$here/tools/forget_stick.py" 2>/dev/null || echo "$here/tools/forget_stick.py")" "$room" ${name:+"$name"}
+fi
 # Installed as from Amazon's Appstore: Fire OS' home screen lists no app without an installer
 # (installed by plain ADB, Jarvis was found only under Settings > Applications).
 "$adb" -s "$target" install -r -d -i com.amazon.venezia "$apk" # -d: a build from the PC has no release version
@@ -80,3 +92,6 @@ q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
     --es room $(q "$room") --es name $(q "$name")" >/dev/null
 sleep 4
 "$adb" -s "$target" logcat -d -s JarvisScreen:* JarvisCore:* | tail -12
+if [ -n "$fresh" ]; then
+    echo "Restart the stick once: only then does its microphone symbol at the top right disappear."
+fi
