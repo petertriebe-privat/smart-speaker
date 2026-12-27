@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import deployer
 import firetv_deploy
@@ -24,8 +25,8 @@ class FakeSticks:
         self.broken = set()
         self.installs = []
 
-    def add(self, target, core=True, offline=False, installed="baseline"):
-        self.sticks[target] = dict(core=core, offline=offline, installed=installed)
+    def add(self, target, core=True, offline=False, installed="baseline", android_id="aaaaaaaaaaaaaaaa"):
+        self.sticks[target] = dict(core=core, offline=offline, installed=installed, android_id=android_id)
 
     def __call__(self, *args, timeout=120):
         if args[0] == "connect":
@@ -41,6 +42,10 @@ class FakeSticks:
         command = args[3]
         if command.endswith("ls files/secrets.json"):
             return done(code=0 if s["core"] else 1)
+        if command == "settings get secure android_id":
+            return done(s["android_id"] + "\n")
+        if command.startswith("dumpsys package") and s["installed"] is None:
+            return done("Unable to find package\n")
         if command.startswith("dumpsys package"):
             return done(f"    versionName={s['installed']}\n    android.permission.RECORD_AUDIO: granted=true\n")
         if command.startswith("pidof"):
@@ -147,6 +152,39 @@ class FireTVTest(unittest.TestCase):
         self.firetv().catch_up()
         self.assertEqual(self.adb.installs, [])
         self.assertEqual(self.firetv().state["devices"]["tv-new"], "v1.0.0")
+
+    def test_a_stick_reset_to_factory_settings_catches_up(self):
+        self.stick("tv-a", "10.0.0.1")
+        self.firetv().run("v1.0.0")
+        self.firetv().catch_up()  # its Android id is recorded
+        stick = self.adb.sticks["10.0.0.1:5555"]
+        self.adb.installs.clear()
+        stick.update(installed=None, android_id="bbbbbbbbbbbbbbbb")
+        self.assertTrue(self.firetv().catch_up())
+        self.assertEqual(self.adb.installs, [])  # the app is not set up again yet
+        self.assertNotIn("tv-a", self.firetv().state["devices"])
+        stick["installed"] = "0.1"  # install.sh from the PC
+        self.assertTrue(self.firetv().catch_up())
+        self.assertIn("Fire TV tv-a: v1.0.0 nachgeholt (lief 0.1).", self.sent[-1])
+        self.assertEqual(self.installed("10.0.0.1"), "v1.0.0")
+
+    def test_adb_that_hangs_is_an_offline_stick(self):
+        self.stick("tv-a", "10.0.0.1")
+        f = self.firetv()
+        f.adb = firetv_deploy.Adb()
+        with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("adb", 20)):
+            self.assertFalse(f.connect("10.0.0.1:5555"))
+
+    def test_a_build_under_test_stays(self):
+        self.stick("tv-a", "10.0.0.1")
+        self.firetv().run("v1.0.0")
+        self.adb.installs.clear()
+        self.adb.sticks["10.0.0.1:5555"]["installed"] = "0.1"
+        self.firetv().catch_up()
+        self.firetv().catch_up()
+        self.adb.sticks["10.0.0.1:5555"]["android_id"] = "error: closed"  # no id is no new id
+        self.firetv().catch_up()
+        self.assertEqual(self.adb.installs, [])
 
     def test_failed_stick_rolls_back(self):
         self.stick("tv-a", "10.0.0.1")

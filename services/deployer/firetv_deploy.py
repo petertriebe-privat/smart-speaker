@@ -37,7 +37,10 @@ OFFLINE = "nicht erreichbar"
 
 class Adb:
     def __call__(self, *args, timeout=120):
-        return subprocess.run(["adb", *args], capture_output=True, text=True, timeout=timeout)
+        try:
+            return subprocess.run(["adb", *args], capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:  # a stick switched off must not keep the others from theirs
+            return subprocess.CompletedProcess(args, 1, "", f"adb {args[0]}: no answer in {timeout} s")
 
 
 class FireTV:
@@ -97,6 +100,21 @@ class FireTV:
         """The app's versionName on the stick, or None."""
         found = re.search(r"versionName=(\S+)", self.shell(target, f"dumpsys package {PKG}").stdout)
         return found.group(1) if found else None
+
+    def forget_reset(self, name, target):
+        """Drops what is recorded about a stick that was reset to factory settings since: its
+        Android id is a new one, and it does not run the recorded version any more (2026-12-26:
+        the catch-up passed over a stick set up anew from the PC)."""
+        found = self.shell(target, "settings get secure android_id").stdout.strip()
+        if not re.fullmatch(r"[0-9a-f]{8,16}", found):
+            return
+        ids = self.state.setdefault("ids", {})
+        if ids.get(name) == found:
+            return
+        if name in ids:
+            self.state["devices"].pop(name, None)
+        ids[name] = found
+        self.save()
 
     def install(self, target, apk, version):
         """None when the new version runs on the stick, else what went wrong. Without a version
@@ -190,9 +208,15 @@ class FireTV:
         lines, ok = [], True
         for name, (target, ch) in self.sticks().items():
             want = deployer.target(self.state, ch)
-            if not want or self.state["devices"].get(name) == want or not self.connect(target):
+            if not want or not self.connect(target):
+                continue
+            self.forget_reset(name, target)
+            # A recorded stick is left alone whatever it runs: a build from the PC under test stays.
+            if self.state["devices"].get(name) == want:
                 continue
             running = self.installed(target)
+            if running is None:  # not set up (again) yet: that needs install.sh, for the secrets
+                continue
             if running == want:
                 self.state["devices"][name] = want
                 self.save()

@@ -104,6 +104,13 @@ build). The first ADB connection from a computer asks on the TV to allow it ("al
 room must be the one Jarvis knows (the HA area of the stick, the speakers' `room`); the stick's
 Jarvis is called "Jarvis TV <room>" apart from the room's Echo.
 
+**After a factory reset** the same command sets the stick up again (allow the computer on the TV
+first). The stick then has a new Android id, so it is a new Home Assistant device: with `--core` on a
+stick without the app the script first removes the former one, the offline Fire TV with the same name
+(`tools/forget_stick.py`, needs `paho-mqtt`; by hand with `--dry-run` to only look). The Pi notices
+the new id too and installs the release of the stick's channel. Restart the stick once at the end:
+only then does the microphone symbol disappear.
+
 The remote's microphone key opens Fire TV's Alexa as well. On the study's stick Alexa's voice app
 is disabled at the owner's wish: `adb shell pm disable-user --user 0 com.amazon.vizzini` (back:
 `pm enable com.amazon.vizzini`). Films by title (`fire_tv` action `alexa`, Amazon's cloud) still
