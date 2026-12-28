@@ -64,13 +64,14 @@ func TestWakeRecordRequest(t *testing.T) {
 	var w wakeClips
 	clip := hitClip(t, &w)
 	w.note(func(r *wakeRecord) { r.Peer = 0.88 })
-	// "Wie bitte, Sir?": the first conversation keeps the record for the second
+	// "Wie bitte, Sir?": GPT Live, connected ahead, runs out meanwhile; the record waits for the
+	// conversation that follows
 	w.note(func(r *wakeRecord) { r.AskedAgain = true })
-	w.conversationOver(live.Ended{Request: live.Request{Wake: true}, Seconds: 3})
+	w.conversationOver(live.Ended{Request: live.Request{Wake: true, Warm: true}, Seconds: 3})
 	if w.record == nil {
-		t.Fatal("the record ended with the first conversation")
+		t.Fatal("the record ended with the session connected ahead")
 	}
-	w.conversationOver(live.Ended{Request: live.Request{Wake: true, Again: true}, Seconds: 12, HeardUser: true,
+	w.conversationOver(live.Ended{Request: live.Request{Wake: true}, Seconds: 12, HeardUser: true,
 		Tools: "control_home {…}\nspeak {…}"})
 	r := readRecord(t, clip)
 	if !r.HeardUser || r.Tools != 2 || r.Seconds != 15 || r.Peer != 0.88 || r.Silent {
