@@ -113,8 +113,8 @@ jobs:
           set -eu
           props=gradle/wrapper/gradle-wrapper.properties
           zip=$(sed -n 's|^distributionUrl=.*/distributions/\(gradle-[^/]*\.zip\)$|\1|p' "$props")
-          tag=v$(echo "$zip" | sed 's/^gradle-\(.*\)-\(bin\|all\)\.zip$/\1/')
-          [ -n "$zip" ] && [ "$tag" != "v$zip" ] || { echo "unexpected distributionUrl in $props"; exit 1; }
+          case "$zip" in gradle-*-bin.zip|gradle-*-all.zip) ;; *) echo "unexpected distributionUrl in $props"; exit 1 ;; esac
+          tag=${zip#gradle-} tag=v${tag%-*.zip}
           sum=$(curl -fsSL --retry 5 --retry-all-errors --max-time 60 "https://services.gradle.org/distributions/$zip.sha256")
           id=$(gh api "repos/gradle/gradle-distributions/releases/tags/$tag" --jq ".assets[] | select(.name == \"$zip\") | .id")
           curl -fsSL --retry 5 --retry-all-errors --max-time 600 -H "Authorization: Bearer $GH_TOKEN" \
