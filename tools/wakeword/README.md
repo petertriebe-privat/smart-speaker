@@ -138,9 +138,10 @@ python tools/wakeword/pack.py E:/wakeword-work    # features/ -> wakeword-featur
 - The model lies in `wakeword/models/<name>/` on Drive. Copy it to `E:/wakeword-work/models/` and compare
   it as always; `best_weights` is never deployed unchecked.
 
-On Colab only the measurement has run so far (27.12.2026), no full training. Tried without Colab:
-every cell on a CPU with made-up features, a run started again from
-its checkpoint at step 1000 of 2100, and the model in `wakeeval`.
+v10 (28.12.2026) was the first full training there: 45 000 steps in 3 h (4.1 steps/s with the validations)
+and an hour for the 45 checkpoints. It went on while the PC's browser was closed. The data's cell waits up
+to three hours for the archive, and the Drive permission may be given as late. A run started again from its
+checkpoint was only tried on a CPU with made-up features (step 1000 of 2100).
 
 ## From real use: false detections and real hits (v3)
 
@@ -243,6 +244,23 @@ guided 133 and 129; v6 at 0.90: 10 / 4 / 11, 6 / 0 / 30, 4 / 0 / 8, guided 103. 
 among the four by the guided takes, not by the held-out clips (they decided only that the ambient
 number is worth following). The Go reference test: detections match LiteRT on the loud and the quiet
 clip; on the loud one 4 of 99 probabilities differ, by up to 19/255 (the test allows 16; v8 23).
+
+v10 (28.12.2026, trained on Colab): v9's configuration, 74 more hard negatives and 10 more field positives.
+Of the 1200 clips the Echos had kept (400 each, v9b in use), only 103 could be labelled from their records;
+the others need a transcript and wait. Local transcription on the PC (faster-whisper, 2 threads) ended with
+the PC hanging, cause unknown. Held out at 0.80, "new" being the clips of 28.12.; the steps were picked by the
+ambient false accepts before the clips were looked at:
+
+| | v9b | v10 (its own choice, step 20 000) | step 8000 | step 9000 | step 24 000 | step 19 000 |
+|---|---|---|---|---|---|---|
+| false of the older clips (577) | **8** | 17 | 24 | 19 | 17 | 26 |
+| real of the older clips (54) | 54 | 53 | 54 | 53 | 53 | 52 |
+| false of the new clips (17) | 11 | **0** | 1 | 0 | 1 | 0 |
+| guided takes: heard of 183, false in all | 141, 12 | 134, 26 | 152, 18 | 139, 19 | 137, 19 | 140, 14 |
+
+At 0.90 v9b has 5 / 53 / 2 (older false / older real / new false), v10 8 / 53 / 0. Not shown to be better: 17
+against 8 is a tendency (p = 0.08), and the new clips exist only because v9b fired on them, so they flatter
+every other model. A fair comparison needs sound that no model picked, or a model's own days on a device.
 
 The Go detector is not bit-exact with LiteRT on quiet input: on the silent clips 1-24 of 99
 inferences differ, by up to 63/255 with v4 and mostly up to 7 (at most 22) with v5, in both
