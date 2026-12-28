@@ -64,7 +64,7 @@ type wakeRecord struct {
 	// Answered: here | other (another Echo answered) | phone (it picked up a ringing phone) |
 	// call (it joined a call on the speaker)
 	Answered   string `json:"answered"`
-	AskedAgain bool   `json:"asked_again,omitempty"` // "Wie bitte, Sir?": the outcome is the second conversation's
+	AskedAgain bool   `json:"asked_again,omitempty"` // "Wie bitte, Sir?": the outcome is what came after it
 	HeardUser  bool   `json:"heard_user"`            // GPT Live transcribed the user
 	Quick      string `json:"quick,omitempty"`       // the device's own transcription of the first words
 	Done       string `json:"done,omitempty"`        // the quick command that ran on the device
@@ -179,9 +179,14 @@ func (w *wakeClips) handled(answered string) {
 func (w *wakeClips) conversationOver(e live.Ended) {
 	w.mu.Lock()
 	path, r := w.lastHit, w.record
-	if r != nil && r.AskedAgain && !e.Request.Again {
-		r.Seconds += e.Seconds
-		w.mu.Unlock() // "Wie bitte, Sir?": the conversation after it tells what was said
+	if e.Request.Warm {
+		// GPT Live, connected ahead, ran out before the device decided: it still listens, and what
+		// it decides is the outcome. The record ended here, and a "Wie bitte, Sir?" after it was
+		// missing (27.12.2026).
+		if r != nil {
+			r.Seconds += e.Seconds
+		}
+		w.mu.Unlock()
 		return
 	}
 	w.lastHit, w.record = "", nil

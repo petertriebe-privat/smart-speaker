@@ -54,6 +54,11 @@ const (
 	// the microphone heard something after 117 of 140 false starts (28.10.2026), mostly short; the
 	// rest of "Jarvis", a cough and a TV line stay under it, a sentence to him does not
 	captureAskAgainVoiceMs = 3000
+	// after the wake word: no words by then (counted anew after "Wie bitte, Sir?") and the device
+	// stops listening, also while voices go on. The TV or talk in the room left no quiet 4 s, so it
+	// listened on for minutes and asked "Wie bitte, Sir?" 37, 140 and 177 s after a false start
+	// (27.12.2026). Above captureCut plus a transcription (4 s): a long first sentence is decided.
+	captureWakeMax = 15 * time.Second
 )
 
 type capture struct {
@@ -285,6 +290,15 @@ func (d *device) feedCapture(pcm []int16) {
 		c.totalMs += ms
 	}
 	c.pcm = append(c.pcm, pcm...)
+	if c.req.Wake && !c.used && now.Sub(c.started) > captureWakeMax {
+		// what is with the transcription may still decide; nothing new goes there
+		waiting := c.deciding > 0
+		c.mu.Unlock()
+		if !waiting {
+			d.stopListening("no words in time after the wake word", false)
+		}
+		return
+	}
 	if c.voiceStart.IsZero() {
 		if keep := audio.MicRate * 3 / 10; len(c.pcm) > keep {
 			c.pcm = append(c.pcm[:0], c.pcm[len(c.pcm)-keep:]...)
