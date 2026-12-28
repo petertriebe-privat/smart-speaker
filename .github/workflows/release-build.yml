@@ -1,0 +1,146 @@
+# The builds of a release (services/deployer/README.md), here because GitHub's runners are free for
+# a public repository. The owner's private deploy workflow has the release app push the tag
+# build/<version> on a commit of main; this builds that commit with its version, checks the results
+# for secrets and keeps them a few days for the owner's Raspberry Pi, which takes them only from the run
+# of exactly that commit, checks them again, signs them and publishes the release. Nothing here
+# holds a secret, signs, publishes or reaches a device. A pull request that changes this file
+# builds, too, but keeps nothing.
+name: release-build
+
+on:
+  push:
+    tags: ['build/v*']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/release-build.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      commit: ${{ steps.v.outputs.commit }}
+    steps:
+      - id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=v0.0.1-dev.1 # a pull request's trial
+          [ "$EVENT" != push ] || version=${TAG#build/}
+          printf '%s\n' "$version" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$' ||
+            { echo "not a release version: $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(echo "$GITHUB_SHA" | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
+  # The Echos: core/ for ARMv7 in the Echo bundle (devices/echo/tools/bundle.sh).
+  echos:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x' # the newest patch release, as ci.yml
+          check-latest: true
+          cache: false # what gets signed is built from scratch
+      - name: build
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ needs.version.outputs.commit }}
+        run: |
+          (cd core && python3 tools/extract_prompts.py >/dev/null &&
+            CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath \
+              -ldflags="-s -w -X main.version=$VERSION -X main.commit=$COMMIT" -o "$RUNNER_TEMP/jarvis" ./cmd/assistant)
+          mkdir -p out
+          sh devices/echo/tools/bundle.sh "$RUNNER_TEMP/jarvis" out/echo-bundle.tar.gz
+          python3 services/deployer/check_artifact.py out/echo-bundle.tar.gz
+          echo "Echos: $VERSION, $(du -h out/echo-bundle.tar.gz | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: echo-bundle
+          path: out/echo-bundle.tar.gz
+          retention-days: 3
+
+  # The Fire TV app as devices/android/tools/install.sh builds it: core/ for the stick's 32-bit
+  # userspace as libjarvis.so in the debug APK (re-signed on the Pi with the sticks' key), with
+  # the release's versionName and versionCode.
+  firetv:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x' # the newest patch release, as ci.yml
+          check-latest: true
+          cache: false # what gets signed is built from scratch
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: core for the stick
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ needs.version.outputs.commit }}
+        run: |
+          lib=devices/android/firetv/src/main/jniLibs/armeabi-v7a
+          mkdir -p "$lib"
+          (cd core && python3 tools/extract_prompts.py >/dev/null &&
+            CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath \
+              -ldflags="-s -w -X main.version=$VERSION -X main.commit=$COMMIT" -o "../$lib/libjarvis.so" ./cmd/assistant)
+      - name: Gradle
+        working-directory: devices/android
+        # The wrapper's distributionUrl redirects to a github.com release download of
+        # gradle/gradle-distributions; that answered 504 for every try of the runners on
+        # 08.11.2026 while the API's asset download of the same file worked. So the zip comes
+        # through the API (with retries), is checked against Gradle's published sha256, and the
+        # wrapper takes it from the file.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          props=gradle/wrapper/gradle-wrapper.properties
+          zip=$(sed -n 's|^distributionUrl=.*/distributions/\(gradle-[^/]*\.zip\)$|\1|p' "$props")
+          tag=v$(echo "$zip" | sed 's/^gradle-\(.*\)-\(bin\|all\)\.zip$/\1/')
+          [ -n "$zip" ] && [ "$tag" != "v$zip" ] || { echo "unexpected distributionUrl in $props"; exit 1; }
+          sum=$(curl -fsSL --retry 5 --retry-all-errors --max-time 60 "https://services.gradle.org/distributions/$zip.sha256")
+          id=$(gh api "repos/gradle/gradle-distributions/releases/tags/$tag" --jq ".assets[] | select(.name == \"$zip\") | .id")
+          curl -fsSL --retry 5 --retry-all-errors --max-time 600 -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/octet-stream" -o "$RUNNER_TEMP/$zip" \
+            "https://api.github.com/repos/gradle/gradle-distributions/releases/assets/$id"
+          echo "$sum  $RUNNER_TEMP/$zip" | sha256sum -c -
+          sed -i "s|^distributionUrl=.*|distributionUrl=file://$RUNNER_TEMP/$zip|" "$props"
+          echo "distributionSha256Sum=$sum" >> "$props"
+          sh ./gradlew --no-daemon --quiet --version >/dev/null
+      - name: APK
+        working-directory: devices/android
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        # through sh: gradlew is not executable in git (made on Windows)
+        run: sh ./gradlew --no-daemon --quiet :firetv:assembleDebug "-PassistantVersion=$VERSION"
+      - name: collect and check
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p out
+          cp devices/android/firetv/build/outputs/apk/debug/firetv-debug.apk out/jarvis-firetv.apk
+          python3 services/deployer/check_artifact.py out/jarvis-firetv.apk
+          echo "Fire TV: $VERSION, $(du -h out/jarvis-firetv.apk | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jarvis-firetv
+          path: out/jarvis-firetv.apk
+          retention-days: 3

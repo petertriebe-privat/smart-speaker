@@ -92,7 +92,8 @@ The assistant runs on the Amazon Echos (`devices/echo/`, Go in `core/`), the Ato
   Echos and sticks of its channel and later on those that were switched off
   (`services/deployer/README.md`); only the owner starts it, never an agent, besides the nightly dev
   release of a green `main` (workflow `nightly` there). Agents never create
-  tags or GitHub releases. This repository never gets a self-hosted runner or a deploy workflow.
+  tags or GitHub releases. This repository never gets a self-hosted runner or a deploy workflow; its
+  `release-build.yml` only builds what the private workflow then checks, signs and publishes.
 
 ## Working on the Echo hardware
 
