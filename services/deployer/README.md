@@ -11,7 +11,8 @@ as it is back. Jarvis reports in Telegram (issue #15).
 pull request ──▶ smart-speaker (public): CI ci.yml, ci-ok ──▶ the owner merges into main
 the owner: Run workflow "deploy" (channel dev|rel, bump) ──▶ smart-speaker-deploy (private)
     verify: the commit is on main, ci-ok passed, the owner started it; the next version
-    build on GitHub's runners: Echo bundle, Fire TV APK, both checked for secrets
+    build in smart-speaker (release-build.yml, started by the tag build/v1.2.0): Echo bundle,
+             Fire TV APK, both checked for secrets
     release: manifest.json signed (ECDSA P-256), GitHub release v1.2.0 in smart-speaker
              (the release app), releases.json (the index) signed
     on the Pi's runner ──▶ release_store.py add: signatures and sha256 checked, into the store
@@ -90,10 +91,16 @@ not the transport, is the trust. The devices fetch from here once they update th
 - **The deploy workflow** (`smart-speaker-deploy`, `.github/workflows/deploy.yml`): started by
   hand only (`workflow_dispatch`: `channel`, `bump` or `version`, or `promote`, `target` `both`, `echos`,
   `firetv` or `check`, a commit on `main` or its newest), refused unless the repository's owner
-  started it; builds on GitHub's runners, the release through the **release app** (a GitHub App
+  started it; everything on the self-hosted runner with the label `jarvis-deploy`, the Raspberry
+  Pi, except the builds. Those run in this repository (`.github/workflows/release-build.yml`):
+  GitHub's runners are free for a public repository, while a private one's minutes are limited,
+  and without quota GitHub starts none of its jobs (jobs on the Pi's own runner still start,
+  tested 28.12.2026). The release app pushes the tag `build/<version>` on the commit; the Pi waits
+  for the run, takes the artifacts only from the successful run of this tag, commit and workflow
+  file, checks them for secrets again, signs them and removes the tag. A commit from before
+  `release-build.yml` cannot be released (nor promoted) any more. The release through the **release app** (a GitHub App
   of the owner with `contents: write` on smart-speaker only, the only actor that may create `v*`
-  tags: `RELEASE_APP_ID=<id> tools/github-settings.sh`), the store and the deploys on the
-  self-hosted runner with the label `jarvis-deploy`: the Raspberry Pi. The runner polls GitHub,
+  tags: `RELEASE_APP_ID=<id> tools/github-settings.sh`). The runner polls GitHub,
   nothing reaches the Pi from outside, and the Pi reaches the Echos and the sticks in the LAN.
   Releases run one after the other and are never cancelled.
 - **`deployer.py <version>`** (the copy `install.sh` put in `/opt/jarvis-deployer`, not the
@@ -160,7 +167,8 @@ Offline test: `python3 test_jarvis_diag.py`.
   artifact, the signatures checked on the Pi, the version check and rollback on the devices, the
   Telegram message after every release.
 - The SSH keys to the Echos, the ADB keys and the Telegram token are on the Pi, not in GitHub;
-  the signing key only in the private repository's secrets.
+  the signing key only in the private repository's secrets; while a release is signed it is on the
+  Pi, in memory only.
 
 While a session tests a branch on an Echo, a release installs over it. The catch-up goes by
 what the Pi recorded, not by what runs: a branch installed from the PC stays until the next
