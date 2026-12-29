@@ -99,7 +99,7 @@ sh tools/wakeword/pipeline.sh v1 10000          # features, training (Docker), e
 | `cut_takes.py` | the real takes and negatives out of the guided recordings |
 | `harvest.py` | the devices' wake clips: false detections as hard negatives, real "Jarvis" (a conversation followed) as positives |
 | `cut_tv.py` | a long TV recording in the room as negatives (3 s pieces) and test blocks |
-| `levels.py` | keeps the wake word audible in the augmentation (RMS of 40 or more) and makes silent rooms as negatives |
+| `levels.py` | keeps the wake word audible in the augmentation (RMS of 40, faint recordings 20, or more) and makes silent rooms as negatives |
 | `prepare.py` | microWakeWord's features: synthetic with full augmentation, real takes lightly (they carry the room and the DSP) and repeated 10x |
 | `train.py` | mixednet as in microWakeWord's notebook, int8 streaming export, manifest `jarvis.json`; `checkpoints` exports every validation's weights to pick one with the field clips |
 | `pack.py`, `colab.ipynb`, `colab_run.py` | the training on Google Colab instead of the PC (below) |
@@ -267,11 +267,15 @@ v10 on the Dot woke in complete silence (30.12.2026): score 0.87 on the micropho
 25). The model takes a step every 30 ms, and the score depends on where the clip starts in that grid: of 24
 starting points v10 fires at 4 (LiteRT: 3), v9b at none. One run of `wakeeval` tests a single one of them, so
 quiet clips must be replayed at several offsets. The likely cause is in the training: the augmentation turns
-clips down by up to 45 dB, so a real call (median RMS ~200) could end below the noise floor and still count as
-"Jarvis", and quiet negatives became digital silence instead of noise.
+clips down by up to 45 dB, evenly spread. Of the real takes (median RMS 67) 51 % end below an RMS of 5, of the
+devices' real calls (185) 31 %, of the synthetic ones (6551) none: noise that counts as "Jarvis". Quiet
+negatives became digital silence instead of noise.
+
+Replayed at six offsets, v9b and v10 are equal on the 594 held-out false starts: at 0.80 41 and 36 of them fire
+at one offset or more (the single run says 19 and 17), of the 56 real calls all do. So v10 is no worse overall.
 
 v11 (being trained, 30.12.2026) changes that: positives stay at an RMS of 40 or more in their loudest half
-second (`levels.Audible`); a new set `quiet_negative` (weight 4, penalty 2.5) of made-up silent rooms and the
+second, or at the level they were recorded with if that is lower, but at least 20 (`levels.Audible`); a new set `quiet_negative` (weight 4, penalty 2.5) of made-up silent rooms and the
 devices' silent pieces (`quiet/devices`), never turned down; three learning rates (0.001, 0.0003, 0.0001)
 instead of two; and more hard negatives. Sets made before must be made again (move them out of `features/`):
 `synthetic_positive`, `real_positive`, `field_positive`, `hard_negative`.

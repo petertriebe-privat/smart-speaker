@@ -1,9 +1,9 @@
 """Levels of the training's clips (#61): the wake word is never fainter than a device can hear it, and
 silence is a negative.
 
-microWakeWord's augmentation turns every clip down by up to 45 dB. A real call at an RMS of 200 (int16)
-then ends near 1, under the microphones' noise floor of ~4, and still counts as the wake word. Probably
-that taught v10 to wake in a silent room (30.12.2026).
+microWakeWord's augmentation turns every clip down by up to 45 dB. Half of the real
+takes and a third of the devices' real calls then end below an RMS of 5 (int16), at the microphones' noise
+floor, and still count as the wake word. Probably that taught v10 to wake in a silent room (30.12.2026).
 """
 import math
 import os
@@ -12,6 +12,7 @@ import numpy as np
 
 FULL = 32768.0
 FLOOR = 40.0  # the faintest wake word in training: RMS of its loudest half second, int16
+FAINT = 20.0  # the same for a clip that was recorded fainter than FLOOR
 
 
 def loudest(audio, rate=16000):
@@ -25,10 +26,10 @@ def loudest(audio, rate=16000):
 
 class Audible:
     """An augmenter for the wake word: a clip that it made fainter than FLOOR gets a random level between
-    FLOOR and the one it had before."""
+    FLOOR and the one it had before. One recorded fainter than that keeps its level, but at least FAINT."""
 
-    def __init__(self, augmenter, floor=FLOOR, rng=None):
-        self.augmenter, self.floor = augmenter, floor
+    def __init__(self, augmenter, floor=FLOOR, faint=FAINT, rng=None):
+        self.augmenter, self.floor, self.faint = augmenter, floor, faint
         self.rng = rng or np.random.default_rng(10)
 
     def augment_generator(self, clips):
@@ -37,11 +38,11 @@ class Audible:
 
     def augment_clip(self, clip):
         out = self.augmenter.augment_clip(clip)
-        level = loudest(out)
-        if not 0 < level < self.floor:
+        level, own = loudest(out), loudest(clip)
+        floor = min(self.floor, max(self.faint, own))
+        if not 0 < level < floor:
             return out
-        top = max(self.floor, loudest(clip))
-        target = math.exp(self.rng.uniform(math.log(self.floor), math.log(top)))
+        target = math.exp(self.rng.uniform(math.log(floor), math.log(max(floor, own))))
         return np.clip(out * (target / level), -1.0, 1.0).astype(np.float32)
 
 

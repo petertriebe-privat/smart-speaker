@@ -30,6 +30,11 @@ class Levels(unittest.TestCase):
                 self.assertGreaterEqual(levels.loudest(clip), levels.FLOOR - 0.5)
                 self.assertLessEqual(levels.loudest(clip), 201)
 
+    def test_a_faint_recording_keeps_its_level(self):
+        for own, want in ((30, 30), (8, levels.FAINT)):
+            out = levels.Audible(TurnedDown(-30)).augment_clip(word(own))
+            self.assertAlmostEqual(levels.loudest(out), want, delta=1)
+
     def test_an_audible_clip_is_left_alone(self):
         out = levels.Audible(TurnedDown(-6)).augment_clip(word(200))
         self.assertAlmostEqual(levels.loudest(out), 100, delta=1)
