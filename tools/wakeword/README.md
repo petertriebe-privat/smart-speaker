@@ -104,6 +104,7 @@ sh tools/wakeword/pipeline.sh v1 10000          # features, training (Docker), e
 | `train.py` | mixednet as in microWakeWord's notebook, int8 streaming export, manifest `jarvis.json`; `checkpoints` exports every validation's weights to pick one with the field clips |
 | `pack.py`, `colab.ipynb`, `colab_run.py` | the training on Google Colab instead of the PC (below) |
 | `evaluate.py` | the Echo's Go detector (`cmd/wakeeval`) over whole sessions: takes heard and false detections per cutoff |
+| `phase_eval.py` | models over clips at six positions of the detector's 30 ms grid (`cmd/wakephase`): the share that fires; use it to compare models |
 | `reference.py` | LiteRT reference data for `go test ./internal/wakeword -run Reference` with a new model |
 
 Spellings (20.10.2026): German Piper voices say "Jarvis" as "Jarwis"; spelled "Dschaarvis" or
