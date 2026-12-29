@@ -99,6 +99,7 @@ sh tools/wakeword/pipeline.sh v1 10000          # features, training (Docker), e
 | `cut_takes.py` | the real takes and negatives out of the guided recordings |
 | `harvest.py` | the devices' wake clips: false detections as hard negatives, real "Jarvis" (a conversation followed) as positives |
 | `cut_tv.py` | a long TV recording in the room as negatives (3 s pieces) and test blocks |
+| `levels.py` | keeps the wake word audible in the augmentation (RMS of 40 or more) and makes silent rooms as negatives |
 | `prepare.py` | microWakeWord's features: synthetic with full augmentation, real takes lightly (they carry the room and the DSP) and repeated 10x |
 | `train.py` | mixednet as in microWakeWord's notebook, int8 streaming export, manifest `jarvis.json`; `checkpoints` exports every validation's weights to pick one with the field clips |
 | `pack.py`, `colab.ipynb`, `colab_run.py` | the training on Google Colab instead of the PC (below) |
@@ -261,6 +262,19 @@ ambient false accepts before the clips were looked at:
 At 0.90 v9b has 5 / 53 / 2 (older false / older real / new false), v10 8 / 53 / 0. Not shown to be better: 17
 against 8 is a tendency (p = 0.08), and the new clips exist only because v9b fired on them, so they flatter
 every other model. A fair comparison needs sound that no model picked, or a model's own days on a device.
+
+v10 on the Dot woke in complete silence (30.12.2026): score 0.87 on the microphone's noise alone (RMS 5, peak
+25). The model takes a step every 30 ms, and the score depends on where the clip starts in that grid: of 24
+starting points v10 fires at 4 (LiteRT: 3), v9b at none. One run of `wakeeval` tests a single one of them, so
+quiet clips must be replayed at several offsets. The likely cause is in the training: the augmentation turns
+clips down by up to 45 dB, so a real call (median RMS ~200) could end below the noise floor and still count as
+"Jarvis", and quiet negatives became digital silence instead of noise.
+
+v11 (being trained, 30.12.2026) changes that: positives stay at an RMS of 40 or more in their loudest half
+second (`levels.Audible`); a new set `quiet_negative` (weight 4, penalty 2.5) of made-up silent rooms and the
+devices' silent pieces (`quiet/devices`), never turned down; three learning rates (0.001, 0.0003, 0.0001)
+instead of two; and more hard negatives. Sets made before must be made again (move them out of `features/`):
+`synthetic_positive`, `real_positive`, `field_positive`, `hard_negative`.
 
 The Go detector is not bit-exact with LiteRT on quiet input: on the silent clips 1-24 of 99
 inferences differ, by up to 63/255 with v4 and mostly up to 7 (at most 22) with v5, in both

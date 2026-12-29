@@ -67,11 +67,17 @@ def make_ambient_eval(work):
     os.rename(tmp, out)
 
 
+def phase_steps(steps):
+    """The three phases: `steps` in two learning rates, then half as many in the smallest (v11)."""
+    first = steps * 2 // 3
+    return [first, steps - first, steps // 2]
+
+
 def remaining_phases(steps, done):
-    """The two phases (steps, then steps // 2) as (index, steps) without the first `done` steps: microWakeWord
+    """The phases as (index, steps) without the first `done` steps: microWakeWord
     restores the checkpoint's weights and optimizer but counts its steps from 1 again."""
     phases = []
-    for i, n in enumerate([steps, steps // 2]):
+    for i, n in enumerate(phase_steps(steps)):
         left = n - min(n, done)
         done -= min(n, done)
         if left:
@@ -105,23 +111,26 @@ def config(work, name, steps, done=0):
             neg("features/hard_negative", 9.0, "truncate_start", 2.5),
             # v9: words heard right before the household's false starts (generate.py CONFUSABLE_*)
             neg("features/confusable_negative", 3.0, "random", 1.5),
+            # v11: silent rooms; v10 woke on the microphone's noise alone
+            neg("features/quiet_negative", 4.0, "random", 2.5),
             neg("features/tv_negative", 4.0),
             neg("negative_datasets/speech", 10.0),
             neg("negative_datasets/dinner_party", 10.0),
             neg("negative_datasets/no_speech", 5.0),
             neg(AMBIENT_EVAL, 0.0, "split"),  # validation and test only
         ],
-        # two phases: then half as many steps with a small learning rate and SpecAugment (masks in
-        # time and frequency: robustness against music and TV)
+        # SpecAugment (masks in time and frequency: robustness against music and TV) from the second
+        # phase on. v11: three learning rates instead of two (0.001, 0.0002): with those the false
+        # accepts still swung between 1 and 65 an hour from one validation to the next at the end
         "training_steps": [n for _, n in phases],
-        "positive_class_weight": per_phase([1, 1]),
-        "negative_class_weight": per_phase([20, 20]),
-        "learning_rates": per_phase([0.001, 0.0002]),
+        "positive_class_weight": per_phase([1, 1, 1]),
+        "negative_class_weight": per_phase([20, 20, 20]),
+        "learning_rates": per_phase([0.001, 0.0003, 0.0001]),
         "batch_size": 128,
-        "time_mask_max_size": per_phase([0, 5]),
-        "time_mask_count": per_phase([0, 2]),
-        "freq_mask_max_size": per_phase([0, 5]),
-        "freq_mask_count": per_phase([0, 2]),
+        "time_mask_max_size": per_phase([0, 5, 5]),
+        "time_mask_count": per_phase([0, 2, 2]),
+        "freq_mask_max_size": per_phase([0, 5, 5]),
+        "freq_mask_count": per_phase([0, 2, 2]),
         # every validation is the training's memory peak (the ambient set in windows): half as many
         "eval_step_interval": EVAL_INTERVAL,
         "clip_duration_ms": 1500,
@@ -185,14 +194,14 @@ def run_with_progress(cmd, steps, log_path, every=15.0, times=None):
 
 def speed_summary(times, steps, full=30000):
     """Steps per second without the start (graph building, the first tenth) and the validation's
-    seconds, from run_with_progress's times; what a run of `full` steps and its second phase takes."""
+    seconds, from run_with_progress's times; what a run of `full` steps with all phases takes."""
     first = max(1, steps // 10)
     rate = (steps - first) / (times[steps] - times[first])
     validation = times["validated"] - times[steps]
-    total = full + full // 2
+    total = sum(phase_steps(full))
     minutes = (total / rate + total / EVAL_INTERVAL * validation) / 60
     return (f"speed: {rate:.1f} steps/s, a validation {validation:.0f} s; "
-            f"a run of {full} ({total} steps with phase two): ~{minutes:.0f} min")
+            f"a run of {full} ({total} steps in all): ~{minutes:.0f} min")
 
 
 def main():

@@ -67,7 +67,7 @@ class ColabRun(unittest.TestCase):
         times = {s: 100 + s / 10 for s in range(10, 101)}
         times["validated"] = times[100] + 4
         # 45000 steps at 10/s and 45 validations of 4 s
-        self.assertIn("speed: 10.0 steps/s, a validation 4 s; a run of 30000 (45000 steps with phase two): ~78 min",
+        self.assertIn("speed: 10.0 steps/s, a validation 4 s; a run of 30000 (45000 steps in all): ~78 min",
                       train.speed_summary(times, 100))
 
 
