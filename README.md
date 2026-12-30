@@ -128,6 +128,9 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
 - HA can make the assistant speak, act or start a conversation (`<slug>_announce`, `<slug>_task`,
   `<slug>_conversation`, the slug being the lower-case name, "jarvis" by default), or give it a
   hint for its initiative (`<slug>_suggestion` *(Echo)*); presence ("Wer ist zu Hause?", "Wo ist Alex?").
+- n8n flows give the assistant a task and go on with its answer, make it speak or start a
+  conversation, and start on any Home Assistant event or state, with two nodes of our own
+  ([services/n8n-nodes](services/n8n-nodes/README.md)) *(Echo)*.
 - Each speaker is a Home Assistant device over MQTT discovery: state, volume, a stop and a talk
   button, announcements in its room (`notify.send_message`), events for automations (wake word
   with its score, a silent false start `wake_word_silent`, button, conversation; timer *(Echo)*) and diagnostics (memory, WiFi, version, last error); the

@@ -1,0 +1,13 @@
+{
+  "name": "n8n-nodes-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "n8n nodes for the assistant and for Home Assistant's events",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" },
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "nodes": ["nodes/Assistant.node.js", "nodes/HomeAssistantTrigger.node.js"]
+  }
+}

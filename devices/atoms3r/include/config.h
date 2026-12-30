@@ -339,6 +339,7 @@ constexpr uint32_t MCP_IDLE_CLOSE_MS = 60000;       // a kept connection unused 
 
 // --- Home Assistant (MCP server in the LAN, HA_URL / HA_TOKEN in secrets.h) --
 constexpr uint32_t HA_EVENTS_RETRY_MS = 10000;      // reconnect of the event WebSocket
+constexpr int FLOW_TASKS_PER_HOUR = 30;             // tasks with an answer for an automation (Echo): a brake for loops
 constexpr uint32_t HA_RETRY_MS = 30000;             // retry loading the tools while idle
 constexpr uint32_t HA_AWAY_MS = 5 * 60000;          // after a failed connection: no tries from the main loop
 // Quick home commands (voice/quick_home, #75): GPT Live's first answer at the speaker is held
