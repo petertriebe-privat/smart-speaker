@@ -55,7 +55,7 @@ jobs:
           out android '^devices/android/'
           out python '\.py$|^ruff\.toml$|^services/'
           out shell '\.(sh|script)$|^services/deployer/jarvis-diag$|^services/server-watch/net-watch$'
-          out relay '^services/whatsapp-relay/'
+          out relay '^services/(whatsapp-relay|n8n-nodes)/'
           cat "$GITHUB_OUTPUT"
 
   # core/: the program on the Echos, the Fire TV stick, the phone and the browser's server.
@@ -225,7 +225,7 @@ jobs:
       - name: shellcheck
         run: git ls-files -z '*.sh' '*.script' services/deployer/jarvis-diag services/server-watch/net-watch | xargs -0 shellcheck -S warning
 
-  # The WhatsApp relay (a Cloudflare worker): its syntax.
+  # The WhatsApp relay (a Cloudflare worker): its syntax. The n8n nodes: their tests.
   relay:
     needs: changes
     if: needs.changes.outputs.relay == 'true'
@@ -242,6 +242,9 @@ jobs:
         run: |
           cp services/whatsapp-relay/src/index.js "$RUNNER_TEMP/index.mjs"
           node --check "$RUNNER_TEMP/index.mjs"
+      - name: n8n nodes
+        working-directory: services/n8n-nodes
+        run: node --test
 
   # Always: the workflows themselves, and no secrets in the change.
   workflows:

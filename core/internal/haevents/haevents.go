@@ -4,6 +4,7 @@
 //
 //	<slug>_announce     {text}                         the assistant says the text
 //	<slug>_task         {title, instruction, deliver}  the assistant carries out the instruction
+//	                    with an id the answer goes back instead of a delivery (flow.go)
 //	<slug>_conversation {text, person?, insist?}       the assistant starts a conversation at the speaker
 //	<slug>_suggestion   {key, kind, text, person?, hours?}  a candidate for the assistant's initiative:
 //	                    weighed like the ones it finds itself, told when it helps (the same key is
@@ -46,6 +47,12 @@ type Events struct {
 	ConversationIn func(room, text, person string, insist bool) string
 	// Suggestion: a candidate for the initiative (kind already checked); nil = ignored.
 	Suggestion func(key, kind, text, person string, hours int) string
+	// Answer carries out a task whose sender waits for the result (an id in the event) and returns
+	// it; Fire sends it back as <slug>_task_result (flow.go). nil = the id is ignored.
+	Answer func(task, person string) string
+	Fire   func(kind string, data any) error
+
+	flows flows
 }
 
 // Run keeps the connection, reconnecting after HA_EVENTS_RETRY_MS. Start as a goroutine.
@@ -138,7 +145,7 @@ func (e *Events) session(url string) error {
 }
 
 func (e *Events) onEvent(kind string, raw json.RawMessage) {
-	log.Printf("[HA event] %s %s", kind, raw)
+	log.Printf("[HA event] %s %.300s", kind, raw) // a flow's data can be a whole mail
 	var data struct {
 		Text        string `json:"text"`
 		Title       string `json:"title"`
@@ -150,6 +157,9 @@ func (e *Events) onEvent(kind string, raw json.RawMessage) {
 		Key         string `json:"key"`
 		Kind        string `json:"kind"`
 		Hours       int    `json:"hours"`
+
+		ID   string          `json:"id"`
+		Data json.RawMessage `json:"data"`
 	}
 	json.Unmarshal(raw, &data)
 	switch strings.TrimPrefix(kind, prompts.Slug()+"_") {
@@ -160,6 +170,10 @@ func (e *Events) onEvent(kind string, raw json.RawMessage) {
 		}
 		e.RunNow("reminder", "Home Assistant", data.Text, "speak", "")
 	case "task":
+		if data.ID != "" && e.Answer != nil && e.Fire != nil {
+			e.answer(data.ID, data.Instruction, data.Person, data.Data)
+			return
+		}
 		title, deliver := data.Title, data.Deliver
 		if title == "" {
 			title = "Home Assistant"

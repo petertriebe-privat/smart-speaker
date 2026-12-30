@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -388,6 +389,17 @@ func (d *device) setupServices() {
 						Repeat: time.Duration(prompts.Int("SPEAKER_REPEAT_MS", 5000)) * time.Millisecond})
 				},
 				SpeakIn: s.announcer.SpeakIn, Suggestion: d.haSuggestion,
+				Answer: func(task, person string) string {
+					return s.agent.Run(task, agent.Options{Instructions: prompts.Text("FLOW_TASK_INSTRUCTIONS"),
+						Person: person, Origin: "Automatisierung"})
+				},
+				Fire: func(kind string, data any) error {
+					status, body, err := s.ha.Rest("POST", "/api/events/"+kind, data)
+					if err != nil || status != 200 {
+						return errors.New(homeassistant.Failure(status, body, err))
+					}
+					return nil
+				},
 				ConversationIn: func(room, text, person string, insist bool) string {
 					if person == "" {
 						person = s.people.Admin()
