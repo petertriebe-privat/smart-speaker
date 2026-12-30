@@ -8,7 +8,7 @@ test speech), `devices/echo/tools/` (deploy), `devices/android/tools/` (install)
 
 | Tool | What | Run |
 |---|---|---|
-| [wakeword/](wakeword/README.md) | Trains an own wake word model for the Echos and the M5 | `tools/wakeword/pipeline.sh` (Docker) |
+| [wakeword/](wakeword/README.md) | Trains an own wake word model for the Echos and the M5 | `tools/wakeword/pipeline.sh` (Docker), or `colab.ipynb` on Google Colab |
 | `google_auth.py` | One-time Google OAuth consent; writes the refresh token into `local/secrets.h` | `py -3 tools/google_auth.py` |
 | `spotify_auth.py` | One-time Spotify OAuth consent; `--other` for another person's account | `py -3 tools/spotify_auth.py` |
 | `openai_costs.py` | What OpenAI billed in the last days, by project, line item and day | `py -3 tools/openai_costs.py --days 7` |

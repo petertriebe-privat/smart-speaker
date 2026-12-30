@@ -156,6 +156,9 @@ func (m *Model) Input() *tensor { return m.graphs[0].tensors[m.graphs[0].inputs[
 // Stride: feature frames per inference.
 func (m *Model) Stride() int { return m.Input().shape[1] }
 
+// InputInt8: the input tensor's values, for tools that feed the model themselves (cmd/wakephase).
+func (m *Model) InputInt8() []int8 { return m.Input().i8 }
+
 // Invoke runs the model; returns the probability 0..255.
 func (m *Model) Invoke() uint8 {
 	m.names = m.names[:0]

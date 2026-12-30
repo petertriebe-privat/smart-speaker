@@ -6,7 +6,7 @@ word "Jarvis"; for another word the spellings, sound-alikes and takes change, th
 
 An own microWakeWord model for "Jarvis" alone, trained on the household's voices as the Echo hears
 them (BMicsOut, the DSP's processed signal) plus synthetic voices. Detection runs on the devices;
-the PC only trains. Sample generation and features run natively on Windows; **the training runs in
+the PC (or Google Colab, below) only trains. Sample generation and features run natively on Windows; **the training runs in
 Docker** (TensorFlow on the CPU: 10 000 steps take ~45 minutes on an i7-4790K, half of it the
 validations, since 27.10.2026 every 1000 steps).
 
@@ -99,14 +99,51 @@ sh tools/wakeword/pipeline.sh v1 10000          # features, training (Docker), e
 | `cut_takes.py` | the real takes and negatives out of the guided recordings |
 | `harvest.py` | the devices' wake clips: false detections as hard negatives, real "Jarvis" (a conversation followed) as positives |
 | `cut_tv.py` | a long TV recording in the room as negatives (3 s pieces) and test blocks |
+| `levels.py` | keeps the wake word audible in the augmentation (RMS of 40, faint recordings 20, or more) and makes silent rooms as negatives |
 | `prepare.py` | microWakeWord's features: synthetic with full augmentation, real takes lightly (they carry the room and the DSP) and repeated 10x |
 | `train.py` | mixednet as in microWakeWord's notebook, int8 streaming export, manifest `jarvis.json`; `checkpoints` exports every validation's weights to pick one with the field clips |
+| `pack.py`, `colab.ipynb`, `colab_run.py` | the training on Google Colab instead of the PC (below) |
 | `evaluate.py` | the Echo's Go detector (`cmd/wakeeval`) over whole sessions: takes heard and false detections per cutoff |
+| `phase_eval.py` | models over clips at six positions of the detector's 30 ms grid (`cmd/wakephase`): the share that fires; use it to compare models |
 | `reference.py` | LiteRT reference data for `go test ./internal/wakeword -run Reference` with a new model |
 
 Spellings (20.10.2026): German Piper voices say "Jarvis" as "Jarwis"; spelled "Dschaarvis" or
 "Dschahrwis" they score 0.8-1.0. The English generator says "Jarvis" itself (1.00). The MLS voices
 babble (3.7-4.8 s for two words) and are left out.
+
+## The training on Google Colab
+
+`colab.ipynb` runs `train.py` on a Colab machine, so the PC does not carry the load; samples, features
+and the evaluation stay on the PC. [Open it in Colab](https://colab.research.google.com/github/petertriebe-privat/smart-speaker/blob/main/tools/wakeword/colab.ipynb).
+
+```sh
+python tools/wakeword/pack.py E:/wakeword-work    # features/ -> wakeword-features.zip
+```
+
+- Upload the archive to the folder `wakeword` in Google Drive. It holds spectrograms, no recordings,
+  but they are made from the household's voices: never share the folder. The negative features come
+  from Hugging Face on the Colab machine itself.
+- A plain T4 runtime (12.7 GB of memory) is enough: a validation on the halved ambient set peaks at 6.3 GB
+  (measured on a CPU with made-up features of the same length). High-RAM was selected on 27.12.2026, but
+  Colab gave a plain T4 anyway, also in place of an L4.
+- The first run only measures: `train.py <name> 500 speed` on the GPU and on the CPU of the same machine.
+  Measured on 27.12.2026 with the household's features on a T4 runtime (2 CPU threads): GPU 4.5 steps/s
+  and 47 s a validation (the first one, with the GPU's start), CPU 3.7 steps/s and 25 s. A run of 30000
+  (45 000 steps) takes 3.4 to 3.7 h either way, and about 4.5 compute units on the T4 (1.32 an hour). The
+  batches are picked in Python on the CPU, probably the bottleneck: the GPU hardly helps, and the PC was
+  faster (8.6 steps/s). Colab is worth it to spare the PC, not for speed.
+- Installing, copying and unpacking take about 10 minutes and 61 GB of the runtime's disk. Colab ends an
+  idle runtime and may ask for a captcha; both were seen on 27.12.2026.
+- `FULL_TRAINING` trains. `colab_run.py` copies the run to Drive every minute; started again on a new
+  machine with the same name it goes on from the last checkpoint, whose step it reads from the
+  optimizer (it counts on over a resumed run).
+- The model lies in `wakeword/models/<name>/` on Drive. Copy it to `E:/wakeword-work/models/` and compare
+  it as always; `best_weights` is never deployed unchecked.
+
+v10 (28.12.2026) was the first full training there: 45 000 steps in 3 h (4.1 steps/s with the validations)
+and an hour for the 45 checkpoints. It went on while the PC's browser was closed. The data's cell waits up
+to three hours for the archive, and the Drive permission may be given as late. A run started again from its
+checkpoint was only tried on a CPU with made-up features (step 1000 of 2100).
 
 ## From real use: false detections and real hits (v3)
 
@@ -209,6 +246,66 @@ guided 133 and 129; v6 at 0.90: 10 / 4 / 11, 6 / 0 / 30, 4 / 0 / 8, guided 103. 
 among the four by the guided takes, not by the held-out clips (they decided only that the ambient
 number is worth following). The Go reference test: detections match LiteRT on the loud and the quiet
 clip; on the loud one 4 of 99 probabilities differ, by up to 19/255 (the test allows 16; v8 23).
+
+v10 (28.12.2026, trained on Colab): v9's configuration, 74 more hard negatives and 10 more field positives.
+Of the 1200 clips the Echos had kept (400 each, v9b in use), only 103 could be labelled from their records;
+the others need a transcript and wait. Local transcription on the PC (faster-whisper, 2 threads) ended with
+the PC hanging, cause unknown. Held out at 0.80, "new" being the clips of 28.12.; the steps were picked by the
+ambient false accepts before the clips were looked at:
+
+| | v9b | v10 (its own choice, step 20 000) | step 8000 | step 9000 | step 24 000 | step 19 000 |
+|---|---|---|---|---|---|---|
+| false of the older clips (577) | **8** | 17 | 24 | 19 | 17 | 26 |
+| real of the older clips (54) | 54 | 53 | 54 | 53 | 53 | 52 |
+| false of the new clips (17) | 11 | **0** | 1 | 0 | 1 | 0 |
+| guided takes: heard of 183, false in all | 141, 12 | 134, 26 | 152, 18 | 139, 19 | 137, 19 | 140, 14 |
+
+At 0.90 v9b has 5 / 53 / 2 (older false / older real / new false), v10 8 / 53 / 0. Not shown to be better: 17
+against 8 is a tendency (p = 0.08), and the new clips exist only because v9b fired on them, so they flatter
+every other model. A fair comparison needs sound that no model picked, or a model's own days on a device.
+
+v10 on the Dot woke in complete silence (30.12.2026): score 0.87 on the microphone's noise alone (RMS 5, peak
+25). The model takes a step every 30 ms, and the score depends on where the clip starts in that grid: of 24
+starting points v10 fires at 4 (LiteRT: 3), v9b at none. One run of `wakeeval` tests a single one of them, so
+quiet clips must be replayed at several offsets. The likely cause is in the training: the augmentation turns
+clips down by up to 45 dB, evenly spread. Of the real takes (median RMS 67) 51 % end below an RMS of 5, of the
+devices' real calls (185) 31 %, of the synthetic ones (6551) none: noise that counts as "Jarvis". Quiet
+negatives became digital silence instead of noise.
+
+Replayed at six offsets, v9b and v10 are equal on the 594 held-out false starts: at 0.80 41 and 36 of them fire
+at one offset or more (the single run says 19 and 17), of the 56 real calls all do. So v10 is no worse overall.
+
+v11 (30.12.2026, trained on the PC) changes that: positives stay at an RMS of 40 or more in their loudest half
+second, or at the level they were recorded with if that is lower, but at least 20 (`levels.Audible`); a new set `quiet_negative` (weight 4, penalty 2.5) of made-up silent rooms and the
+devices' silent pieces (`quiet/devices`), never turned down; three learning rates (0.001, 0.0003, 0.0001)
+instead of two; and more hard negatives. Sets made before must be made again (move them out of `features/`):
+`synthetic_positive`, `real_positive`, `field_positive`, `hard_negative`. The labels came without
+transcription: a near miss with no detection, request or conversation on any device within 60 s and no second
+near miss within 10 s is a negative (711 more hard negatives, 177 more held out).
+
+The five steps with the fewest ambient false accepts were chosen before the clips were looked at. At 0.80, the
+rates being the share of six offsets that fire (`phase_eval.py`):
+
+| | v9b | v10 | **v11 step 11 000** | v11 step 12 000 (`best_weights`) |
+|---|---|---|---|---|
+| older held-out false starts (594) | 3.5 % | 3.0 % | **1.2 %** | 0.8 % |
+| new held-out false starts (177) | 6.7 % | 3.6 % | **1.6 %** | 1.0 % |
+| of all 771, fire at one offset or more | 72 | 48 | **18** | 14 |
+| real calls (56) | 99.7 % | 98.5 % | **98.8 %** | 97.9 % |
+| silent clips (88) that fire at one offset or more | 5 | 1 | **0** | 0 |
+| v10's silent start, offsets of 24 | 0 | 4 | **0** | 0 |
+| guided takes (183) | 141 | 134 | **140** | 128 |
+| of these with music (32) | 19 | 17 | **12** | 6 |
+
+Step 8000 hears too little (81/183 guided takes), 4000 and 18 000 have more false starts (3.0 and 4.9 % on the
+older clips). Music is v11's weak case. Step 12 000 misses one real call at every offset. The lead may be
+smaller in use: v9b fired most of the new clips itself, and the step was picked with these tests. At 0.90 step
+11 000 falls from 1.2 to 0.7 % on the older clips and hears 12 guided takes fewer. Go and LiteRT agree on four
+clips, within 2/255.
+In use since 30.12.2026 on the three Echos at 0.80, v9b kept as `wakemodel/jarvis-v9b.tflite`. The first real
+call on the Dot scored only 0.83 (over the cutoff at three of six offsets): watch for missed calls. v10's 40 h on
+the Dot against v9b's 67 h before: 22.9 starts a day (24.7), 8.4 of them with nobody speaking (14.7), 93 near
+misses (139).
 
 The Go detector is not bit-exact with LiteRT on quiet input: on the silent clips 1-24 of 99
 inferences differ, by up to 63/255 with v4 and mostly up to 7 (at most 22) with v5, in both
