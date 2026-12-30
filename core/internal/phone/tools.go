@@ -214,24 +214,21 @@ func (p *Phone) pressKeys(keys string) string {
 func (p *Phone) addDialForMe(r *tools.Registry) {
 	via := ""
 	if p.hf != nil {
-		via = ` Over the user's mobile phone when it is connected with this speaker as hands-free unit, else over ` +
-			`the landline; via names the line when the user does ('über das Festnetz' = landline, 'über mein Handy' = ` +
-			`phone, which connects the phone for this one call). If one line fails the other takes over, and the room ` +
-			`is told.`
+		via = ` It goes over the user's mobile phone when that is connected with this speaker as hands-free ` +
+			`unit, else over the landline; if one line fails the other takes over.`
 	}
 	r.Add(tools.Tool{
 		Name: "dial_for_me",
-		Description: "Calls someone and hands the call to the speaker and the microphone at home: the user talks with " +
-			"them themselves, you are not in the call ('Rufe Anna an', 'verbinde mich mit der Praxis', 'ich will " +
-			"selbst mit ihr reden'). That is the right tool whenever they name no task for you - with a task " +
-			"('sag ihr, dass ...', 'frag nach einem Termin') it is phone_call. A person of the household by name; " +
-			"anyone else as a phone number, which you look up in the contacts (find_contact) or by web search first - " +
-			"confirm an unclear number with the user before dialling. German numbers only; children may call only " +
-			"the household. Two tones at the speaker say that the other side picked up; 'Verbindung beenden' or the " +
-			"action button ends the call. Only at the speaker at home." + via,
+		Description: "Dials someone so that the user talks with them themselves at the speaker at home; you are not in " +
+			"the call. The right tool whenever they name no task for you ('Rufe Anna an', 'verbinde mich mit der " +
+			"Praxis', 'ich will selbst mit ihr reden'); with a task ('sag ihr, dass ...', 'frag nach einem Termin') it " +
+			"is phone_call. A person of the household by name; anyone else as a phone number from find_contact or a " +
+			"web search: confirm an unclear number with the user before dialling. German numbers only; children may " +
+			"call only the household. 'Verbindung beenden' or the action button ends the call. Only at the speaker " +
+			"at home." + via,
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"to": {"type": "string", "description": "a person of the household by name, or a phone number with area code, e.g. 07161 123456"},
-                           "via": {"type": "string", "enum": ["auto", "phone", "landline"], "description": "the line; auto unless the user names one"}},
+                           "via": {"type": "string", "enum": ["auto", "phone", "landline"], "description": "the line; auto unless the user names one ('über mein Handy' = phone, 'über das Festnetz' = landline)"}},
             "required": ["to"]}`,
 		Channels: tools.Voice | tools.Console,
 		Run: func(args map[string]any, ctx tools.Context) string {
@@ -281,17 +278,13 @@ func (p *Phone) AddTools(r *tools.Registry) {
 	}
 	r.Add(tools.Tool{
 		Name: "speaker_call",
-		Description: "Puts the phone call that is running on this speaker, so the user here follows it or takes " +
-			"part in it ('lege das Gespräch auf den Lautsprecher', 'ich möchte mithören', 'ich möchte mitsprechen', " +
-			"'Verbindung beenden'): the assistant's own call (outgoing or incoming) or the user's, also when it runs " +
-			"at another of the assistant's speakers (it comes here then). " +
-			"listen: the whole call, the other side and the assistant, is audible at home, the microphone stays off - say at " +
-			"once that someone is listening in. talk: the microphone at home is on the line too - a three-way call, " +
-			"The assistant stays in it and the user can step in (listen takes them out again). off: the call goes on without the speaker; " +
-			"a call that is nothing but this connection ends with it. The action button at home does the same in " +
-			"order. Only during a phone call.",
+		Description: "Brings the running phone call onto this speaker, or takes it off again, for the user at home ('ich " +
+			"möchte mithören', 'ich möchte mitsprechen', 'Verbindung beenden'). It works for the assistant's own " +
+			"calls and the user's, also when the call runs at another of the assistant's speakers. Say at once " +
+			"when someone is listening in. Only during a phone call; a caller from outside is connected with " +
+			"connect_speaker.",
 		Parameters: `{"type": "object", "additionalProperties": false,
-            "properties": {"mode": {"type": "string", "enum": ["listen", "talk", "off"], "description": "listen = mithören, talk = mitsprechen, off = beenden"}},
+            "properties": {"mode": {"type": "string", "enum": ["listen", "talk", "off"], "description": "listen (mithören): the whole call is audible at home, the microphone stays off; talk (mitsprechen): the microphone is on the line too, a three-way call with the assistant; off (beenden): the call goes on without the speaker, or ends if it was only this connection"}},
             "required": ["mode"]}`,
 		Channels: tools.Voice | tools.Console,
 		Run: func(args map[string]any, ctx tools.Context) string {
@@ -324,16 +317,14 @@ func (p *Phone) AddTools(r *tools.Registry) {
 	})
 	r.Add(tools.Tool{
 		Name: "connect_speaker",
-		Description: "Connects the caller of the running call with the speaker and the microphone at home, for the user " +
-			"when they call from outside ('verbinde mich mit dem Lautsprecher zu Hause'). monitor: they hear the room " +
-			"at home, nothing of theirs is audible there. talk: both ways, an intercom. Only for a caller who dialled " +
-			"in from a released number, never for a guest. The conversation with you ends with it (the connection does " +
-			"not need you and would cost money); at home it is announced and can be ended at any time. room: another of " +
-			"the assistant's speakers ('verbinde mich mit dem Arbeitszimmer'); empty = the speaker that took the call. " +
-			"In a call this is the way to any room, not intercom.",
+		Description: "In a phone call from outside: connects the caller with the speaker and the microphone at home, in " +
+			"any room ('verbinde mich mit dem Lautsprecher zu Hause', '… mit dem Arbeitszimmer'). Only for a " +
+			"caller who dialled in from a released number, never for a guest. The conversation with you ends " +
+			"with it; at home it is announced and can be ended at any time. From one room to another at home it " +
+			"is intercom.",
 		Parameters: `{"type": "object", "additionalProperties": false,
-            "properties": {"mode": {"type": "string", "enum": ["monitor", "talk"], "description": "monitor = nur reinhören, talk = gegensprechen"},
-                           "room": {"type": "string", "description": "room or name of the assistant speaker; empty = this one"}},
+            "properties": {"mode": {"type": "string", "enum": ["monitor", "talk"], "description": "monitor (nur reinhören): the caller hears the room, nothing of theirs is audible there; talk (gegensprechen): both ways"},
+                           "room": {"type": "string", "description": "room or name of one of the assistant's speakers; empty = the one that took the call"}},
             "required": ["mode"]}`,
 		// Also for a guest: a released number that is not in PHONE_CALLERS is a guest in the
 		// conversation (no memory, no tools) and may still ask for the room. Who may is decided

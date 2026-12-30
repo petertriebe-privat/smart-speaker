@@ -580,30 +580,22 @@ func (s *Scheduler) AddTools(r *tools.Registry) {
 	}
 	r.Add(tools.Tool{
 		Name: "create_task",
-		Description: "Plans a task for later or on a schedule, after the user confirmed it. kind reminder: text is " +
-			"sent to the person's phone as a message at the time (deliver telegram, the default: you do not know " +
-			"which room they will be in); announced on a speaker only when they ask for it (deliver speak, room " +
-			"the speaker they name, '' = this one: an alarm clock, 'sag es mir hier'); deliver call (a phone call) " +
-			"when they ask or it is very important. kind prompt: text is an instruction the assistant carries " +
-			"out at the time with all its tools (news, weather, web search, smart home, mail) and delivers as " +
-			"deliver says; a condition in the instruction ('only if it rains') lets it stay silent otherwise. " +
-			"One-off or delayed device actions ('in 10 minutes switch the light on') are a prompt task with " +
-			"deliver none; recurring device control belongs in create_home_automation. The instruction names the " +
-			"tool for then: wake-up with music = play_music at low volume; 'ruf mich um 7 an' = phone_call; " +
-			"'weck mich hier' = start_conversation (deliver none, until they say they are awake); a sleep timer = " +
-			"music_control pause; 'erinnere mich rechtzeitig loszufahren' = an hour before, travel_time, then say " +
-			"when to leave. 'In 10 Minuten' is in_minutes. To change a task: delete_task, then create_task.",
+		Description: "Plans something for later or on a schedule, after the user confirmed it: a reminder, or a task the " +
+			"assistant carries out then with all its tools (news, weather, a call, music, a delayed switch). " +
+			"kind reminder: the text goes to the person's phone. kind prompt: the text is an instruction for " +
+			"then. Not for a plain timer or alarm that only rings here (set_timer), nor for device control that " +
+			"repeats (create_home_automation). To change a task: delete_task, then create_task.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {
               "title": {"type": "string", "description": "short German title, e.g. 'Tech-News'"},
-              "kind": {"type": "string", "enum": ["reminder", "prompt"]},
-              "text": {"type": "string", "description": "reminder: the exact German sentence the assistant will say, addressed to the user (e.g. 'Die Performance Messe ist am Samstag, 4. September, in Metzingen.'); prompt: the complete instruction in German"},
-              "deliver": {"type": "string", "enum": ["email", "speak", "both", "telegram", "call", "none"], "description": "prompt tasks: email to the owner, speak (announced on a speaker), both (email and announcement), a message to the person's chat, call (told by phone) or none (only act). reminders: telegram (default, a message to the person's phone), speak (announced on the speaker in room), both (announced and messaged) or call (told by phone)"},
+              "kind": {"type": "string", "enum": ["reminder", "prompt"], "description": "reminder: text is told to the person as it is; prompt: text is an instruction the assistant carries out then with all its tools"},
+              "text": {"type": "string", "description": "reminder: the exact German sentence the assistant will say, addressed to the user (e.g. 'Die Messe ist am Samstag, 4. September, in Metzingen.'); prompt: the complete instruction in German, with a condition if there is one ('nur wenn es regnet': otherwise it stays silent) and the tool to use then: wake-up with music = play_music at low volume; 'ruf mich um 7 an' = phone_call; 'weck mich hier' = start_conversation until they say they are awake; a sleep timer = music_control pause; 'erinnere mich rechtzeitig loszufahren' = an hour before, travel_time, then say when to leave"},
+              "deliver": {"type": "string", "enum": ["email", "speak", "both", "telegram", "call", "none"], "description": "how it reaches the person. telegram: a message to their phone (the default: you do not know which room they will be in); speak: announced on the speaker in room, only when they ask for it ('sag es mir hier'); call: by phone, when they ask or it is very important; email: a mail to the owner; both: announced, and a message (reminder) or a mail (prompt); none (prompt only): it only acts, e.g. switches a light, plays music, starts a call or conversation"},
               "room": {"type": "string", "description": "speak and both: the assistant speaker the user named (room or name), '' = the speaker this conversation is held at"},
               "schedule": {"type": "string", "enum": ["once", "daily", "weekly", "monthly", "interval"]},
               "time": {"type": "string", "description": "HH:MM (24 h), all but interval"},
               "date": {"type": "string", "description": "once: YYYY-MM-DD, '' = today or tomorrow"},
-              "in_minutes": {"type": "integer", "description": "once: in this many minutes instead of date/time"},
+              "in_minutes": {"type": "integer", "description": "once: in this many minutes ('in 10 Minuten') instead of date/time"},
               "days": {"type": "array", "items": {"type": "integer"}, "description": "weekly: 1 = Monday … 7 = Sunday"},
               "day_of_month": {"type": "integer"},
               "every_hours": {"type": "integer", "description": "interval: hours between runs"}},
@@ -613,7 +605,9 @@ func (s *Scheduler) AddTools(r *tools.Registry) {
 		},
 	})
 	r.Add(tools.Tool{
-		Name: "list_tasks", Description: "Lists the planned tasks with id, schedule and next run.",
+		Name: "list_tasks", Description: "Lists the planned tasks and reminders with id, schedule and next run. For 'welche Erinnerungen habe " +
+			"ich?' and to find the id for delete_task. Not the user's to-dos (list_todos) or appointments " +
+			"(list_events).",
 		Parameters: `{"type": "object", "additionalProperties": false, "properties": {}, "required": []}`,
 		Run: func(map[string]any, tools.Context) string {
 			return clock(func() string {
@@ -631,7 +625,7 @@ func (s *Scheduler) AddTools(r *tools.Registry) {
 		},
 	})
 	r.Add(tools.Tool{
-		Name: "delete_task", Description: "Deletes a planned task by id.",
+		Name: "delete_task", Description: "Deletes a planned task or reminder by its id from list_tasks.",
 		Parameters: `{"type": "object", "additionalProperties": false, "properties": {"id": {"type": "integer"}}, "required": ["id"]}`,
 		Run: func(args map[string]any, _ tools.Context) string {
 			return clock(func() string {

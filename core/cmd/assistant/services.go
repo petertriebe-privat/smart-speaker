@@ -647,16 +647,16 @@ func (d *device) addLiveTools() {
 	}
 	d.registry.Add(tools.Tool{
 		Name: "start_conversation",
-		Description: "The assistant starts a voice conversation at the speaker at home itself and speaks first. insist (default " +
-			"true): while nobody answers, it addresses them again after a few seconds of silence (repeat_seconds) " +
-			"for up to 10 minutes, for waking someone by voice ('weck mich hier über den Lautsprecher'); insist " +
-			"false: it speaks up once and ends the conversation if nobody answers. Not for one-way announcements " +
-			"(speak, alexa: nobody could answer) or calls (phone_call). At a later time ('weck mich um 7 hier'): " +
-			"create_task. Returns right away; the conversation starts once no other one runs at the speaker.",
+		Description: "Starts a voice conversation at the speaker at home by itself and speaks first: for waking someone " +
+			"by voice ('weck mich hier über den Lautsprecher') or asking whoever is there. Only when the user " +
+			"has explicitly asked to be spoken to at the speaker (now, or in the planned task you carry out). " +
+			"Not for announcements nobody has to answer (speak, alexa) or calls (phone_call). At a later time " +
+			"('weck mich um 7 hier'): create_task. Returns right away; it starts once no other conversation runs " +
+			"at the speaker.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"to": {"type": "string", "description": "a person of the household by name ('' = the user)"},
                            "task": {"type": "string", "description": "in German: why the assistant speaks up and what it wants, e.g. 'Wecke Max, es ist 6:30. Bleib dran, bis er sagt, dass er wach ist.'"},
-                           "insist": {"type": "boolean", "description": "optional: keep at it until they answer (default true)"},
+                           "insist": {"type": "boolean", "description": "optional, default true: while nobody answers it speaks up again after a few seconds, for up to 10 minutes; false: once, and it ends if nobody answers"},
                            "repeat_seconds": {"type": "integer", "minimum": 3, "maximum": 300, "description": "optional: seconds of silence before he speaks up again, only if the user asked for it (default 5)"},
                            "room": {"type": "string", "description": "optional: room or name of another assistant speaker ('weck Max im Kinderzimmer'), '' = here"}},
             "required": ["to", "task"]}`,
@@ -873,10 +873,10 @@ func (d *device) anyOpen() bool {
 func (d *device) addRelayTool() {
 	d.registry.Add(tools.Tool{
 		Name: "tell_other_conversation",
-		Description: "Passes a short message to the assistant's other conversation running at the same time: from a phone call to " +
-			"the person talking with the assistant at the speaker at home, or from the speaker into the running phone call " +
-			"(The assistant says it there in its own words). For questions to the user during a call ('Anna fragt, ob ihr " +
-			"heute Abend Zeit habt') and their answers. Fails if no other conversation runs.",
+		Description: "Passes a short message to the assistant's other conversation running at the same time: from a phone " +
+			"call to the person at the speaker at home, or from the speaker into the running call. For questions " +
+			"to the user during a call ('Anna fragt, ob ihr heute Abend Zeit habt') and their answers; the other " +
+			"side hears it in the assistant's own words. Fails if no other conversation runs.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"message": {"type": "string", "description": "in German, complete: who asks or says what"},
                            "urgent": {"type": "boolean", "description": "say it at once instead of at the next pause"}},

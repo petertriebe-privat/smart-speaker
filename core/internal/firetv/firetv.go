@@ -912,26 +912,15 @@ func (s *Service) AddTools(r *tools.Registry) {
 	}
 	r.Add(tools.Tool{
 		Name: "fire_tv",
-		Description: "Controls the Amazon Fire TV sticks at home through Home Assistant. action status: every stick with " +
-			"power, the app in front and what plays (device not needed). alexa: sends German text to the stick's own " +
-			"Alexa as if the user had said it; the way to play a film or series by title. Always name the app ('Spiele " +
-			"Stranger Things auf Netflix'): without one Alexa asks back on the TV and nobody can answer. If the user " +
-			"names no app, ask, or take the one you are fairly sure has it. It presses OK by itself when the app " +
-			"stops at a profile selection (takes the preselected profile) or a details page (play/continue), and says " +
-			"whether it plays. It also switches a sleeping stick and its TV on: no status or on before it. 'Now " +
-			"playing' means done: do not check again. If not playing: look with screen and go on with key. Say " +
-			"'Moment' first, it takes up to 20 s. " +
-			"screen: the texts and buttons on the screen, the focused one marked. key: press a remote key (text: " +
-			"home, back, up, down, left, right, select, menu, play_pause, rewind, fast_forward; repeat for several " +
-			"presses); with screen you can operate any app, e.g. another profile when the user asks for it. " +
-			"open_app: start an app by name or package (text, e.g. " +
-			"'Netflix'); an unclear name returns the installed apps. on/off: wake the stick and its TV, or put both " +
-			"to sleep (HDMI-CEC). YouTube videos go through play_video instead. device: the stick's name or its " +
-			"room; an unclear device returns the list.",
+		Description: "Controls the Amazon Fire TV sticks: films and series by title, apps, the remote's keys, on and off. " +
+			"A film or series: action alexa with the app's name ('Spiele Stranger Things auf Netflix'); if the " +
+			"user names no app, ask, or take the one you are fairly sure has it. It wakes the stick and the TV " +
+			"itself and says whether it plays ('Now playing' = done, do not check again); say 'Moment' first, it " +
+			"takes up to 20 s. If it does not play: look with screen, go on with key. YouTube is play_video.",
 		Parameters: `{"type": "object", "additionalProperties": false,
-            "properties": {"device": {"type": "string", "description": "e.g. 'Fire TV Wohnzimmer' or 'Wohnzimmer'; '' for status"},
-                           "action": {"type": "string", "enum": ["status", "alexa", "screen", "key", "open_app", "on", "off"]},
-                           "text": {"type": "string", "description": "alexa: the German command without 'Alexa'; open_app: the app; key: the key; else ''"},
+            "properties": {"device": {"type": "string", "description": "the stick's name or its room, e.g. 'Wohnzimmer'; '' for status; an unclear one returns the list"},
+                           "action": {"type": "string", "enum": ["status", "alexa", "screen", "key", "open_app", "on", "off"], "description": "alexa: the text goes to the stick's own Alexa as if the user had said it (always with the app's name: without one Alexa asks back on the TV and nobody can answer); it also presses OK at a profile selection or a details page. status: every stick with power, app and what plays. screen: the texts and buttons on the screen, the focused one marked. key: a remote key; with screen you can operate any app. open_app: starts an app; an unclear name returns the installed ones. on/off: the stick and its TV"},
+                           "text": {"type": "string", "description": "alexa: the German command without 'Alexa'; open_app: the app's name or package; key: home, back, up, down, left, right, select, menu, play_pause, rewind or fast_forward; else ''"},
                            "repeat": {"type": "integer", "description": "key: how often, 1-10"}},
             "required": ["device", "action", "text", "repeat"]}`,
 		Channels: tools.Everywhere,

@@ -590,27 +590,23 @@ func cardOf(args map[string]any, mode string) (card, string) {
 func (s *Service) AddTools(r *tools.Registry) {
 	r.Add(tools.Tool{
 		Name: "show_on_screen",
-		Description: "Shows something on a TV at home (the assistant app on a Fire TV): a card with facts, a list, " +
-			"steps, a table, a chart, the weather, a picture; a web page; a video. Whenever the user says " +
-			"'zeig mir …' or wants to see something on the TV, or their rules say so. " +
-			"mode auto (normally): the TV chooses – the whole screen when nothing plays; while a film plays " +
-			"short things stay small in the corner and long ones take the screen and pause the film until " +
-			"they close. overlay or fullscreen only when the user asks for it ('im Vollbild', 'nur klein'); " +
-			"clear: hide what is shown. url: a web page shown in a frame (kind web), or with kind video a " +
-			"video file (mp4, webm, HLS; YouTube goes through play_video). Write in German, short lines, no " +
-			"Markdown. Still give a short spoken answer; the card holds the details. A sleeping TV is " +
-			"switched on. room: the TV's room, '' = where the user is, 'all' = every TV that is on." +
+		Description: "Shows something on a TV at home: a card (facts, a list, steps, a table, a chart, the weather, " +
+			"pictures), a web page or a video file. When the user says 'zeig mir …' or wants to see something on " +
+			"the TV, or their rules say so; never unasked, except on the screen this conversation is held at. A " +
+			"sleeping TV is switched on. Write in German, short lines, no Markdown; still give a short spoken " +
+			"answer, the card holds the details. YouTube is play_video, films and apps are fire_tv, the phone is " +
+			"notify_phone." +
 			prompts.Text("SCREEN_TEMPLATES"),
 		Parameters: `{"type": "object", "additionalProperties": false,
-            "properties": {"room": {"type": "string", "description": "e.g. 'Wohnzimmer'; '' = the user's room; 'all'"},
-                           "mode": {"type": "string", "enum": ["auto", "overlay", "fullscreen", "clear"]},
+            "properties": {"room": {"type": "string", "description": "the TV's room, e.g. 'Wohnzimmer'; '' = where the user is; 'all' = every TV that is on"},
+                           "mode": {"type": "string", "enum": ["auto", "overlay", "fullscreen", "clear"], "description": "auto (normally): the TV chooses, the whole screen when nothing plays; during a film short things stay small in the corner and long ones pause it until they close. overlay or fullscreen only when the user asks for it ('nur klein', 'im Vollbild'). clear: hide what is shown"},
                            "kind": {"type": "string", "enum": ["info", "list", "recipe", "timer", "weather", "calendar", "message", "alert", "camera", "music", "home", "energy", "route", "package", "search", "choice", "web", "video"], "description": "label and icon of the card"},
                            "title": {"type": "string", "description": "a short heading"},
                            "subtitle": {"type": "string", "description": "one short line under it; '' for none"},
                            "text": {"type": "string", "description": "a few sentences; '' for none"},
                            "items": {"type": "array", "items": {"type": "string"}, "description": "list lines; [] for none"},
                            "image_url": {"type": "string", "description": "an https link to an image; '' for none"},
-                           "url": {"type": "string", "description": "a web page, or a video file with kind video; '' for none"},
+                           "url": {"type": "string", "description": "a web page (kind web) or a video file (kind video: mp4, webm, HLS); '' for none"},
                            "blocks": {"type": "array", "items": {"type": "object"}, "description": "richer content, [] for none; each {type, label?, wide?, ...}: stats {items:[{label,value,unit,trend}]}; kv {items:[{label,value}]}; table {columns:[], rows:[[]], highlight: row}; chart {kind: line|bar, labels:[], series:[{name, values:[]}], unit}; steps {items:[], current: index}; timeline {items:[{time,title,note,state: past|now}]}; forecast {now:{temp,condition,text,high,low}, items:[{time,condition,temp,low,rain}]} (condition as Home Assistant: sunny, partlycloudy, cloudy, rainy, pouring, snowy, lightning, fog, clear-night); choices {items:[]} (the user answers with the number); timer {label, seconds}; progress {label, value 0..1, text}; media {title, artist, cover}; image {url, caption}; gallery {items:[{url, caption}]} (up to 9 pictures as a grid)"},
                            "seconds": {"type": "integer", "description": "how long it stays; 0 = default (corner 20 s; full screen and web pages until closed or the next card)"}},
             "required": ["room", "mode", "kind", "title", "subtitle", "text", "items", "image_url", "url", "blocks", "seconds"]}`,

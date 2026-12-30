@@ -78,9 +78,9 @@ func (s *Service) AddTools(r *tools.Registry) {
 	})
 	r.Add(tools.Tool{
 		Name: "list_emails",
-		Description: "Lists the newest e-mails (uid, sender, recipient, subject, date) in the assistant's inbox, or with folder " +
-			"'sent' those the assistant sent itself (replies, recipes, lists, print jobs), e.g. to send or print one " +
-			"again. Only when the user asks about e-mails.",
+		Description: "Lists the newest mails in the assistant's own mailbox, or with folder 'sent' what the assistant " +
+			"sent itself (replies, recipes, lists), e.g. to send or print one again. Not the user's mail: that " +
+			"is mail_news and search_private_mail. Only when the user asks about e-mails.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"unread_only": {"type": "boolean", "description": "inbox only"},
                            "folder": {"type": "string", "enum": ["inbox", "sent"]}},
