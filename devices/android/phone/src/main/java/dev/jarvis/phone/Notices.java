@@ -16,7 +16,7 @@ import org.json.JSONObject;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-// Jarvis' notifications on the phone (#75: notify_phone, research_later): the card's title and text,
+// Jarvis' notifications on the phone (#75: notify_phone): the card's title and text,
 // shown on the car's screen too while Android Auto runs (CarAppExtender). A tap on the phone opens
 // the card in Jarvis' console; on the car it opens Jarvis there.
 final class Notices {

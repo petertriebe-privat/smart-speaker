@@ -57,7 +57,7 @@ func thinkHarderTool(a *agent.Agent) tools.Tool {
 			}
 			started := time.Now()
 			out := a.Run(task, agent.Options{Instructions: instructions, Person: ctx.Person, Origin: ctx.Origin,
-				Effort: effort, Exclude: []string{"think_harder"}})
+				Effort: effort, Exclude: []string{"think_harder"}, Asked: ctx.Asked})
 			log.Printf("[Think] %.80q: %d s", task, int(time.Since(started).Seconds()))
 			return out
 		},

@@ -58,21 +58,6 @@ func screenHow() string {
 	return "Not for small talk or a single short fact."
 }
 
-// screenHint: a message the assistant sends a person (people.Message: reminders, results, hints) also
-// as a small card on every TV that is on – in the corner, above a film, gone after a while. None
-// is woken, none in night mode. Long texts are cut: the whole text is on the phone.
-func (d *device) screenHint(name, text string) {
-	if d.svc.screens == nil || d.night.Load() {
-		return
-	}
-	text = strings.TrimSpace(text)
-	if r := []rune(text); len(r) > 280 {
-		text = strings.TrimSpace(string(r[:280])) + " … (ganz auf dem Handy)"
-	}
-	d.svc.screens.Live("", map[string]any{"mode": "overlay", "kind": "message", "notify": true,
-		"title": prompts.Name(), "eyebrow": "für " + name, "text": text, "seconds": 20})
-}
-
 // screenCaptionEvery: captions follow the words at most this often (one MQTT message each).
 const screenCaptionEvery = 300 * time.Millisecond
 

@@ -43,12 +43,12 @@ type Chat interface {
 	SendPhoto(jpeg []byte, caption, person string) string
 }
 
-// Result is the outcome of a finished job. Spoken: a failure was already announced on the
-// speaker (no conversation was open).
+// Result is the outcome of a finished job. Told: the user already got a message
+// about a failure (no conversation was open).
 type Result struct {
 	Message string
 	OK      bool
-	Spoken  bool
+	Told    bool
 }
 
 type job struct {
@@ -70,10 +70,10 @@ type Service struct {
 	// set, the image goes to the print service by mail (the same way as send_file's "print");
 	// otherwise there is no printer.
 	PrintJPEG func(jpeg []byte, jobName string, color bool) (id int, errText string)
-	// Announce says a text on the speaker (agent.Announcer.Speak); used for failures when no
-	// conversation is open. nil = failures are not announced.
-	Announce func(text string) string
-	// Busy: a conversation is open (live::open on the M5): failures are told in it, not announced.
+	// Tell sends a person a message on their phone; used for failures when no conversation is open:
+	// nobody knows which room they are in, so nothing is said aloud. nil = failures are not told.
+	Tell func(text, person string) string
+	// Busy: a conversation is open (live::open on the M5): failures are told in it, not by message.
 	// nil = never.
 	Busy func() bool
 	// HoldDelivery: delivery waits for the end of the conversation (the M5: its one TLS connection
@@ -239,19 +239,19 @@ func (s *Service) waitUntilNoConversation() {
 }
 
 func (s *Service) report(j *job, ok bool, message string) {
-	// Nobody may be looking at the display. After the conversation the assistant says it out loud,
-	// during one the main loop tells the model, which tells the user.
-	spoken := false
-	if !ok && !s.busy() && s.Announce != nil {
-		speech := "Sir, das Bild " + j.title + " hat leider nicht geklappt. " + message + "."
+	// Nobody may be looking at the display. After the conversation the user gets a message, during
+	// one the main loop tells the model, which tells the user. Chat and mail have their own below.
+	told := false
+	if !ok && !s.busy() && !j.telegram && !j.byMail && s.Tell != nil {
+		text := "Das Bild „" + j.title + "“ hat leider nicht geklappt: " + message + "."
 		// "Inhaltsfilter" as the M5 tests it; the Go side says "content filter".
 		if strings.Contains(message, "Inhaltsfilter") || strings.Contains(message, "content filter") {
-			speech += " Geschützte Figuren, Marken oder echte Personen lehnt der Filter oft ab."
+			text += " Geschützte Figuren, Marken oder echte Personen lehnt der Filter oft ab."
 		}
-		spoken = !strings.HasPrefix(s.Announce(speech), "Error")
+		told = !strings.HasPrefix(s.Tell(text, j.person), "Error")
 	}
 	select {
-	case s.results <- Result{message, ok, spoken}:
+	case s.results <- Result{message, ok, told}:
 	default:
 	}
 	// After a mail command or a chat nobody sees the display: the owner learns of failures where
@@ -261,7 +261,7 @@ func (s *Service) report(j *job, ok bool, message string) {
 		return
 	}
 	ownerWaits := j.byMail || strings.EqualFold(j.emailTo, s.ownerEmail)
-	if !ok && ownerWaits && s.mailOK() {
+	if !ok && ownerWaits && !told && s.mailOK() {
 		s.Mail.Send(s.ownerEmail, "Bild: "+j.title,
 			"<p>Das Bild &bdquo;"+j.title+"&ldquo; hat nicht geklappt: "+message+"</p>", nil)
 	}
@@ -450,8 +450,8 @@ func (s *Service) call(name string, args map[string]any, byMail bool, person str
 }
 
 // TakeResult returns the outcome of a finished job, once each (false = none). The main loop shows
-// it, plays a tone and tells the conversation (live notice); Spoken: a failure was already
-// announced on the speaker.
+// it, plays a tone and tells the conversation (live notice); Told: the user already
+// got a message about a failure.
 func (s *Service) TakeResult() (Result, bool) {
 	select {
 	case r := <-s.results:
