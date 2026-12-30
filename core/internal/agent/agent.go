@@ -243,10 +243,10 @@ func (a *Agent) Run(task string, o Options) string {
 				} `json:"input_tokens_details"`
 			} `json:"usage"`
 			Output []struct {
-				Type      string `json:"type"`
-				Name      string `json:"name"`
-				Arguments string `json:"arguments"`
-				CallID    string `json:"call_id"`
+				Type      string           `json:"type"`
+				Name      string           `json:"name"`
+				Arguments openai.Arguments `json:"arguments"`
+				CallID    string           `json:"call_id"`
 				Content   []struct {
 					Text string `json:"text"`
 				} `json:"content"`
@@ -281,9 +281,11 @@ func (a *Agent) Run(task string, o Options) string {
 				if o.OnTool != nil {
 					o.OnTool(item.Name)
 				}
-				result := a.Registry.Call(item.Name, item.Arguments, ctx)
+				result := a.Registry.Call(item.Name, string(item.Arguments), ctx)
 				log.Printf("[Agent] %s %.160s -> %.160s", item.Name, item.Arguments, result)
 				input = append(input, map[string]any{"type": "function_call_output", "call_id": item.CallID, "output": result})
+			case "tool_search_call":
+				log.Printf("[Agent] tool search %.160s", item.Arguments)
 			case "web_search_call":
 				log.Print("[Agent] web search")
 				if o.Record != nil {

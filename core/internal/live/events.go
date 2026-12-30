@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"echo-assistant/internal/openai"
 	"echo-assistant/internal/prompts"
 	"echo-assistant/internal/textutil"
 	"echo-assistant/internal/tools"
@@ -272,10 +273,10 @@ func (s *Session) onBackend(raw json.RawMessage) {
 			} `json:"error"`
 		} `json:"response"`
 		Item struct {
-			Type      string `json:"type"`
-			Name      string `json:"name"`
-			Arguments string `json:"arguments"`
-			CallID    string `json:"call_id"`
+			Type      string           `json:"type"`
+			Name      string           `json:"name"`
+			Arguments openai.Arguments `json:"arguments"`
+			CallID    string           `json:"call_id"`
 		} `json:"item"`
 	}
 	json.Unmarshal(raw, &ev)
@@ -288,7 +289,7 @@ func (s *Session) onBackend(raw json.RawMessage) {
 		log.Printf("[Backend] %s", ev.Type)
 	}
 	if ev.Type == "response.output_item.done" && ev.Item.Type == "function_call" {
-		s.onFunctionCall(ev.Item.Name, ev.Item.Arguments, ev.Item.CallID)
+		s.onFunctionCall(ev.Item.Name, string(ev.Item.Arguments), ev.Item.CallID)
 	} else if ev.Type == "response.failed" {
 		log.Printf("[Backend] failed: %s (code %q)", ev.Response.Error.Message, ev.Response.Error.Code)
 		s.backendFailed()

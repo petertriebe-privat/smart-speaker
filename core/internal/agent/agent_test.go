@@ -100,3 +100,47 @@ func TestStreamedAndStopped(t *testing.T) {
 		t.Errorf("after the stop %v ran", ran)
 	}
 }
+
+// The model looks for a tool first (tool_search): its item has the arguments as an object, not as
+// a text. The found tool runs in the same round and its result goes back in the second.
+func TestToolSearch(t *testing.T) {
+	var second map[string]any
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if requests == 1 {
+			fmt.Fprint(w, `{"id":"resp1","output":[
+				{"type":"reasoning","summary":[]},
+				{"type":"tool_search_call","execution":"server","call_id":null,"status":"completed","arguments":{"paths":["ha_logs"]}},
+				{"type":"tool_search_output","execution":"server","call_id":null,"status":"completed","tools":[{"type":"namespace","name":"ha_logs","tools":[]}]},
+				{"type":"function_call","name":"get_logs","namespace":"ha_logs","arguments":"{\"level\":\"error\"}","call_id":"call1"}]}`)
+			return
+		}
+		json.NewDecoder(r.Body).Decode(&second)
+		fmt.Fprint(w, `{"id":"resp2","output":[{"type":"message","content":[{"text":"Keine Fehler"}]}]}`)
+	}))
+	defer server.Close()
+	openai.SetBase(server.URL)
+	defer openai.SetBase("https://api.openai.com")
+
+	level := ""
+	registry := &tools.Registry{}
+	registry.Add(tools.Tool{Name: "get_logs", Description: "test", Parameters: `{"type":"object","properties":{"level":{"type":"string"}}}`,
+		Run: func(args map[string]any, _ tools.Context) string { level, _ = args["level"].(string); return "none" }})
+	if answer := (&Agent{Registry: registry}).Run("Fehler im Protokoll?", Options{}); answer != "Keine Fehler" {
+		t.Errorf("answer %q", answer)
+	}
+	if level != "error" {
+		t.Errorf("the tool got level %q", level)
+	}
+	if second["previous_response_id"] != "resp1" {
+		t.Errorf("second request after %v", second["previous_response_id"])
+	}
+	input, _ := second["input"].([]any)
+	if len(input) != 1 {
+		t.Fatalf("second input %v", second["input"])
+	}
+	if out, _ := input[0].(map[string]any); out["call_id"] != "call1" || out["output"] != "none" {
+		t.Errorf("second input %v", input[0])
+	}
+}
