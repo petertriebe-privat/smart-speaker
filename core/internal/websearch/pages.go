@@ -70,17 +70,7 @@ func (s *Service) addPageTools(r *tools.Registry) {
 	})
 }
 
-// credits counts n credits in the month's quota.
-func (s *Service) credits(n int) string {
-	for i := 0; i < max(1, n); i++ {
-		if err := s.quota.Count("tavily", prompts.Int("TAVILY_MONTHLY_LIMIT", 1000)); err != nil {
-			return err.Error()
-		}
-	}
-	return ""
-}
-
-func (s *Service) readPages(args map[string]any, _ tools.Context) string {
+func (s *Service) readPages(args map[string]any, ctx tools.Context) string {
 	urls := stringList(args, "urls")
 	if len(urls) == 0 {
 		return "Error: urls missing"
@@ -96,7 +86,7 @@ func (s *Service) readPages(args map[string]any, _ tools.Context) string {
 	if depth == "advanced" {
 		cost = 2
 	}
-	if errText := s.credits(cost); errText != "" {
+	if errText := s.Budget.spend(cost, "read_webpage", ctx); errText != "" {
 		return errText
 	}
 	request := map[string]any{"urls": urls, "extract_depth": depth, "format": "markdown"}
@@ -117,7 +107,7 @@ func (s *Service) readPages(args map[string]any, _ tools.Context) string {
 		prompts.Int("TAVILY_PAGES_TOTAL_CHARS", 24000))
 }
 
-func (s *Service) crawl(args map[string]any, _ tools.Context) string {
+func (s *Service) crawl(args map[string]any, ctx tools.Context) string {
 	url, instructions := tools.String(args, "url"), tools.String(args, "instructions")
 	if url == "" || instructions == "" {
 		return "Error: url and instructions are needed"
@@ -131,7 +121,7 @@ func (s *Service) crawl(args map[string]any, _ tools.Context) string {
 		depth = 2
 	}
 	// mapping (1 per 10 pages, with instructions 2) plus extraction (1 per 5 pages)
-	if errText := s.credits(2 + (limit+4)/5); errText != "" {
+	if errText := s.Budget.spend(2+(limit+4)/5, "crawl_website", ctx); errText != "" {
 		return errText
 	}
 	request := map[string]any{"url": url, "instructions": instructions, "limit": limit, "max_depth": depth,
@@ -148,7 +138,7 @@ func (s *Service) crawl(args map[string]any, _ tools.Context) string {
 		prompts.Int("TAVILY_PAGES_TOTAL_CHARS", 24000))
 }
 
-func (s *Service) mapSite(args map[string]any, _ tools.Context) string {
+func (s *Service) mapSite(args map[string]any, ctx tools.Context) string {
 	url := tools.String(args, "url")
 	if url == "" {
 		return "Error: url missing"
@@ -163,7 +153,7 @@ func (s *Service) mapSite(args map[string]any, _ tools.Context) string {
 		request["instructions"] = in
 		cost *= 2
 	}
-	if errText := s.credits(cost); errText != "" {
+	if errText := s.Budget.spend(cost, "map_website", ctx); errText != "" {
 		return errText
 	}
 	var answer struct {

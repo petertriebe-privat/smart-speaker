@@ -84,6 +84,8 @@ type services struct {
 	journal   *initiative.Journal // the initiative's suggestions (#82; the pass runs on the primary)
 	presence  *presence.Presence  // who is at home (Home Assistant); nil without HA
 	prefs     *prefer.Prefs       // preferences from the rules (mail digest, briefing, evening, urgent)
+
+	searchBudget *websearch.Budget // the web search's money, one amount for all devices (shared.go)
 }
 
 func (d *device) setupServices() {
@@ -262,7 +264,8 @@ func (d *device) setupServices() {
 			s.pictures.Keep(req.Person, req.Channel, req.Text, req.Image)
 		}
 		return s.agent.Run(req.Task, agent.Options{Instructions: req.Instructions, Thread: req.Thread,
-			Image: req.Image, Person: req.Person, File: file, Origin: req.Channel})
+			Image: req.Image, Person: req.Person, File: file, Origin: req.Channel,
+			Asked: time.Now()})
 	}
 	s.telegram = telegram.New(secrets, s.people, s.memory)
 	s.telegram.Wire(&s.people.Channels)
@@ -341,7 +344,10 @@ func (d *device) setupServices() {
 	}
 
 	s.announcer.AddTools(r) // speak: first in the agent's list
-	websearch.New(secrets, s.quota).AddTools(r)
+	search := websearch.New(secrets)
+	search.Budget.Warn = s.quota.Warn
+	search.AddTools(r)
+	s.searchBudget = search.Budget
 	d.addVolumeTool()
 	d.addRingTool()  // hacontrols.go
 	d.addVoiceTool() // ownvoice.go

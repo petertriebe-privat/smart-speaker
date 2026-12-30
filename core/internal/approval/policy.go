@@ -95,8 +95,8 @@ var titles = map[string]string{
 	"add_person": "Person hinzufügen", "update_person": "Person ändern", "remove_person": "Person entfernen",
 	"send_welcome": "Willkommensnachricht senden", "google_login": "Google-Anmeldung",
 	"bluetooth_pair": "Bluetooth-Kopplung", "connect_mcp_server": "Dienst verbinden",
-	"disconnect_mcp_server": "Dienst trennen",
-	"HassToggle":            "Im Haus umschalten", "HassSetPosition": "Im Haus öffnen oder schließen",
+	"disconnect_mcp_server": "Dienst trennen", "allow_web_search": "Mehr Geld für die Websuche freigeben",
+	"HassToggle": "Im Haus umschalten", "HassSetPosition": "Im Haus öffnen oder schließen",
 }
 
 // switched: what on and off mean for a kind of device. For Home Assistant a lock that is turned off

@@ -399,7 +399,7 @@ func (s *Service) answer(ctx context.Context, id, person, task, thread, earlier 
 	}
 	ask := func(task string) string {
 		return s.Ask(task, agent.Options{Instructions: prompts.Text("WEB_CHAT_INSTRUCTIONS"), Thread: &thread,
-			Person: person, Origin: "Browser", File: file, Ctx: ctx,
+			Person: person, Origin: "Browser", File: file, Ctx: ctx, Asked: time.Now(),
 			OnText: func(delta string) {
 				s.mu.Lock()
 				w.draft += delta

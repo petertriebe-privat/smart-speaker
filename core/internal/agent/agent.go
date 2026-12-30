@@ -54,6 +54,9 @@ type Options struct {
 	Model        string
 	Room         string
 	Conversation tools.Conversation
+	// Asked: when the user wrote or said what this run answers (tools.Context.Asked); only for a chat
+	// or a conversation, never for a run on its own.
+	Asked time.Time
 }
 
 // Usage: tokens of a run, summed over its rounds.
@@ -160,7 +163,7 @@ func (a *Agent) Run(task string, o Options) string {
 		instructions += a.Context()
 	}
 	ctx := tools.Context{Channel: tools.Agent, Person: o.Person, Origin: o.Origin, Record: o.Record,
-		Room: o.Room, Conversation: o.Conversation}
+		Room: o.Room, Conversation: o.Conversation, Asked: o.Asked}
 	if o.Channel != 0 {
 		ctx.Channel = o.Channel
 	}

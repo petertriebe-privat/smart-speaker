@@ -1,7 +1,7 @@
 // Package websearch: tool web_search, as devices/atoms3r/src/services/websearch.cpp. With
-// TAVILY_API_KEY the device asks Tavily's Search API itself: a short answer plus sources, counted
-// per calendar month (like the Google APIs in package maps). Without a key it is OpenAI's hosted
-// web search, billed per call.
+// TAVILY_API_KEY the device asks Tavily's Search API itself: a short answer plus sources, within one
+// monthly budget for all devices (budget.go). Without a key it is OpenAI's hosted web search, billed
+// per call.
 package websearch
 
 import (
@@ -25,24 +25,19 @@ import (
 
 const apiBase = "https://api.tavily.com"
 
-// Counter counts one request of an API in the month's quota; the error text is for the model
-// (maps.Quota).
-type Counter interface {
-	Count(api string, limit int) error
-}
-
 // Service is the web search.
 type Service struct {
 	key    string
 	base   string // apiBase; a test server in tests
-	quota  Counter
+	Budget *Budget
 	client *http.Client
 }
 
-// New reads TAVILY_API_KEY. quota is only used with a key.
-func New(secrets config.Secrets, quota Counter) *Service {
+// New reads TAVILY_API_KEY.
+func New(secrets config.Secrets) *Service {
 	timeout := time.Duration(prompts.Int("TAVILY_TIMEOUT_MS", 20000)) * time.Millisecond
-	return &Service{key: secrets.String("TAVILY_API_KEY"), base: apiBase, quota: quota, client: netx.Client(timeout)}
+	key := secrets.String("TAVILY_API_KEY")
+	return &Service{key: key, base: apiBase, Budget: newBudget(key), client: netx.Client(timeout)}
 }
 
 // Configured: the device searches itself (Tavily); false means OpenAI's hosted tool.
@@ -74,6 +69,7 @@ func (s *Service) AddTools(r *tools.Registry) {
 		Run: s.search,
 	})
 	s.addPageTools(r)
+	r.Add(s.Budget.tool())
 }
 
 type result struct {
@@ -104,13 +100,17 @@ func (i *image) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, (*plain)(i))
 }
 
-func (s *Service) search(args map[string]any, _ tools.Context) string {
+func (s *Service) search(args map[string]any, ctx tools.Context) string {
 	query := tools.String(args, "query")
 	if query == "" {
 		return "Error: query missing"
 	}
-	if err := s.quota.Count("tavily", prompts.Int("TAVILY_MONTHLY_LIMIT", 1000)); err != nil {
-		return err.Error()
+	depth, cost := "basic", 1
+	if tools.String(args, "depth") == "advanced" {
+		depth, cost = "advanced", 2
+	}
+	if errText := s.Budget.spend(cost, "web_search", ctx); errText != "" {
+		return errText
 	}
 	topic := "general"
 	if tools.String(args, "topic") == "news" {
@@ -118,7 +118,7 @@ func (s *Service) search(args map[string]any, _ tools.Context) string {
 	}
 	request := map[string]any{
 		"query":                  query,
-		"search_depth":           "basic", // 1 credit; "advanced" costs 2
+		"search_depth":           depth,
 		"include_answer":         "basic",
 		"max_results":            prompts.Int("TAVILY_RESULTS", 5),
 		"chunks_per_source":      1,
@@ -127,12 +127,6 @@ func (s *Service) search(args map[string]any, _ tools.Context) string {
 	}
 	if timeRange := tools.String(args, "time_range"); timeRange != "" {
 		request["time_range"] = timeRange
-	}
-	if tools.String(args, "depth") == "advanced" {
-		request["search_depth"] = "advanced" // 2 credits
-		if err := s.quota.Count("tavily", prompts.Int("TAVILY_MONTHLY_LIMIT", 1000)); err != nil {
-			return err.Error()
-		}
 	}
 	if domains := stringList(args, "include_domains"); len(domains) > 0 {
 		request["include_domains"] = domains

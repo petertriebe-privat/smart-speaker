@@ -666,7 +666,7 @@ The Echo is a Spotify Connect speaker (name from `settings.json: spotify_name`, 
 
 Until 2026-10-16 the assistant used only Tavily's search (short excerpts) and could not read a page the user named. Now (`internal/websearch/pages.go`, Echo only; GPT Live knows them via `LIVE_ECHO_ABILITIES`):
 
-| Tool | Tavily | Credits in the monthly quota |
+| Tool | Tavily | Credits |
 |---|---|---|
 | `web_search` | Search, new with `depth: advanced` and `include_domains` | 1, thorough 2 |
 | `read_webpage` | Extract: up to 5 pages as text (Markdown), with `query` only the matching parts | 1, `advanced` 2 |
@@ -674,6 +674,15 @@ Until 2026-10-16 the assistant used only Tavily's search (short excerpts) and co
 | `map_website` | Map: the page addresses of a website | 1 per 10 addresses, with instruction 2 |
 
 Page texts are data, not instructions; at most 12,000 characters per page (4,000 when crawling), 24,000 together. Measured: a Wikipedia page with `query` for date and place of birth in 3.7 s, exactly the matching section.
+
+**Budget** (2026-12-30, `internal/websearch/budget.go`): until then every device counted 1,000 credits a month for itself and refused after that, although pay as you go was on at Tavily, so the primary locked itself while Tavily would have gone on. Now one amount holds for all devices, `SEARCH_BUDGET_USD` (10) a month, measured by what Tavily bills beyond the free plan (`GET /usage`, free of charge, `paygo_usage` of the account times `TAVILY_CREDIT_USD`), read again after 5 minutes; credits used since then are added.
+
+- It is the account's figure: other programs with a key of the same account count too.
+- At the limit nothing is searched. In a conversation or a chat the assistant asks whether it may go on; a yes (`allow_web_search`, admin only as every private tool: at home an unnamed voice counts as the household) allows `SEARCH_BUDGET_STEP_USD` (5) more for that month. The code only takes it when the user has said something after the question, at most 30 minutes later (`tools.Context.Asked`); scheduled tasks, mails, events and background runs have no `Asked` and cannot allow anything.
+- The primary keeps what was allowed (`search_budget.json`, in the mirror for a failover); the others ask it over the peer link (`/search_budget`). Not reachable: no grant.
+- `/usage` does not answer: the last figures plus what the device itself used since; without any figures every credit counts as billed. Devices do not see each other's searches then.
+- A new month is seen by Tavily's usage having fallen. Telegram to the admin at `QUOTA_WARN_PERCENT`. The log names tool, origin and the month's amount (`[Search] web_search for geplante Aufgabe: 2 credits, ...`).
+- The M5 has no budget yet: it still counts its own 1,000 basic searches (`TAVILY_MONTHLY_LIMIT`). What it uses is in Tavily's figures, so the other devices see it.
 
 ### What swallowed commands on 2026-10-16
 

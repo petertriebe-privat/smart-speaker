@@ -106,7 +106,7 @@ func (d *device) runTurn(pcm []int16, gen int) {
 	req := live.Request{}
 	answer := d.svc.agent.Run(question, agent.Options{
 		Instructions: d.backendInstructions(req) + prompts.Text("TV_TURN_INSTRUCTIONS"),
-		Thread:       &thread, Origin: "Fernseher", Effort: "low", Channel: tools.Voice})
+		Thread:       &thread, Origin: "Fernseher", Effort: "low", Channel: tools.Voice, Asked: time.Now()})
 	answer = chatcore.Spoken(chatcore.StripSources(answer), tvTurnAnswer)
 	log.Printf("[Assistant] %s (%.1f s)", answer, time.Since(started).Seconds())
 	t.mu.Lock()

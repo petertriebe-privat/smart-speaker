@@ -94,6 +94,17 @@ func (s *Session) HeardUser() bool {
 	return s.heardUser
 }
 
+// AskedAt: when the user's words the running delegation answers came (tools.Context.Asked), zero before
+// they said anything. Not later than the delegation: a late piece of the transcript is no new answer.
+func (s *Session) AskedAt() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.delegatedAt.Before(s.userAt) && !s.delegatedAt.IsZero() {
+		return s.delegatedAt
+	}
+	return s.userAt
+}
+
 // LiveAt: when the conversation became live, the moment GPT Live got the microphone audio that
 // was recorded while it connected; zero while it is not live yet.
 func (s *Session) LiveAt() time.Time {
