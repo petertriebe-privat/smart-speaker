@@ -30,16 +30,13 @@ func thinkInstructions() string {
 func thinkHarderTool(a *agent.Agent) tools.Tool {
 	return tools.Tool{
 		Name: "think_harder",
-		Description: "Hands a task that needs careful thought to a slower, more thorough run with all tools: " +
-			"comparisons and recommendations, plans, exact calculations, research across several sources, " +
-			"longer texts, or whenever the user asks you to think it through („denk gründlich nach“). Takes " +
-			"30-90 s: tell the user it takes a moment. Never for what your own tools do: music and speakers " +
-			"(play_music, music_control, music_speakers), lights, the TV, the weather; the run does not know " +
-			"this conversation. Also, with quick true (a few seconds), for what none of your tools covers: the run has the assistant's " +
-			"administration too (people of the household, welcome mails, sorting mail into folders, connecting " +
-			"services, Bluetooth, listing or deleting automations, pausing or running tasks, whole websites). " +
-			"Give the complete task in German with everything the user said that matters; the result comes " +
-			"back as text.",
+		Description: "Two uses. (1) Careful thought while the user waits (30-90 s, say so): comparisons, plans, exact " +
+			"calculations, or when they ask you to think it through („denk gründlich nach“). (2) quick true " +
+			"(seconds): what none of your tools covers, above all the administration: people of the household, " +
+			"welcome mails, sorting mail, connected services, pausing or running tasks, whole websites. Not for " +
+			"what your own tools do (music, lights, the TV, the weather), and not when the user does not want to " +
+			"wait (start_background_task). The run has all tools but does not know this conversation; its result " +
+			"comes back to you as text.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"task": {"type": "string", "description": "the complete task in German"},
                            "quick": {"type": "boolean", "description": "true: no careful thought, only the further tools"}},

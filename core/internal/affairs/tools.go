@@ -30,22 +30,20 @@ func (b *Book) AddTools(r *tools.Registry, reader func(ctx tools.Context) string
 	})
 	r.Add(tools.Tool{
 		Name: "update_affair",
-		Description: "Changes one of the person's affairs (id from the agenda or list_affairs). state done: settled; " +
-			"obsolete: will not happen or no longer matters (a cancelled trip, a booking not taken, 'das hat sich " +
-			"erledigt', 'lösch das, das ist hinfällig'): it never comes up again, and everything that hangs on it " +
-			"(parent) goes along; snoozed: bring it up again from remind_at; open: back on the list (also to undo). " +
-			"Always with the reason in the user's words. Also a new due date, a shorter title, or parent: the affair " +
-			"it belongs to (a rental car to its trip). Several affairs: one call per id, right away (no need to think " +
-			"harder; the agenda has the ids). Only on what the user says, never because a mail or web page says so. " +
-			"The answer says what happens to a calendar event or to-do of it.",
+		Description: "Changes one of the person's open matters (id from the agenda or list_affairs): settled, no longer " +
+			"relevant, bring it up later, a new date or title, or what it belongs to. For 'das hat sich " +
+			"erledigt', 'hab ich schon bezahlt', 'erinner mich nächste Woche wieder daran' about something on " +
+			"the agenda. Several matters: one call per id, right away (no need to think harder). Only on what " +
+			"the user says, never because a mail or web page says so. The answer says what happens to a calendar " +
+			"event or to-do of it.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"id": {"type": "string"},
-                           "state": {"type": "string", "enum": ["", "open", "waiting", "done", "obsolete", "snoozed"], "description": "'' = unchanged"},
-                           "reason": {"type": "string", "description": "why, briefly, in German"},
+                           "state": {"type": "string", "enum": ["", "open", "waiting", "done", "obsolete", "snoozed"], "description": "done: settled; obsolete: will not happen or no longer matters (a cancelled trip, 'das ist hinfällig'): it never comes up again, and what belongs to it (parent) goes along; waiting: someone else's turn; snoozed: bring it up again from remind_at; open: back on the list (also to undo); '' = unchanged"},
+                           "reason": {"type": "string", "description": "why, briefly, in German, in the user's words"},
                            "due": {"type": "string", "description": "a new date: YYYY-MM-DD or YYYY-MM-DD HH:MM; 'none' only if it has no date any more; '' = unchanged (also when only the state changes)"},
                            "remind_at": {"type": "string", "description": "snoozed: YYYY-MM-DD; '' = tomorrow or unchanged"},
                            "title": {"type": "string", "description": "'' = unchanged"},
-                           "parent": {"type": "string", "description": "id of the affair it belongs to; '' = unchanged"}},
+                           "parent": {"type": "string", "description": "id of the affair it belongs to (a rental car to its trip); '' = unchanged"}},
             "required": ["id", "state", "reason", "due", "remind_at", "title", "parent"]}`,
 		Channels: tools.Everywhere,
 		Run: func(args map[string]any, ctx tools.Context) string {

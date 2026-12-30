@@ -317,33 +317,16 @@ func (s *Service) AddTools(r *tools.Registry) {
 	}
 	r.Add(tools.Tool{
 		Name: "create_home_automation",
-		Description: "Creates a permanent automation in Home Assistant, after the user confirmed it: recurring device " +
-			"control at a time, at sunrise/sunset or when a sensor or device changes. HA runs it locally from " +
-			"then on; a time trigger fires every day. Never for one-off or delayed actions ('in a minute', " +
-			"'tomorrow once'): use create_task. config is the automation as JSON in Home Assistant's format " +
-			"with triggers, optional conditions, actions and mode, e.g. " +
-			"{\"triggers\":[{\"trigger\":\"time\",\"at\":\"19:00:00\"}],\"conditions\":[]," +
-			"\"actions\":[{\"action\":\"light.turn_on\",\"target\":{\"entity_id\":\"light.x\"}}]," +
-			"\"mode\":\"single\"}. Sunset: {\"trigger\":\"sun\",\"event\":\"sunset\",\"offset\":\"-00:15:00\"}; " +
-			"state: {\"trigger\":\"state\",\"entity_id\":\"...\",\"to\":\"off\",\"for\":\"00:05:00\"}; weekdays: " +
-			"condition {\"condition\":\"time\",\"weekday\":[\"mon\",\"tue\"]}. Get entity_ids with find_entities " +
-			"first. To make " + prompts.Name() + " speak: action {\"event\":\"" + prompts.Slug() + "_announce\",\"event_data\":{\"text\":\"...\"}}; " +
-			"to make him think and act (search, mail, summarize): {\"event\":\"" + prompts.Slug() + "_task\"," +
-			"\"event_data\":{\"title\":\"...\",\"instruction\":\"...\",\"deliver\":\"speak\"}} " +
-			"(deliver: speak, email, both, telegram, none); to make him talk WITH whoever is there (greet them " +
-			"and ask, wait for the answer): {\"event\":\"" + prompts.Slug() + "_conversation\",\"event_data\":{\"text\":\"...\"}} " +
-			"(text: the occasion and what to say or ask, in German; optional person: a household name; " +
-			"insist: true keeps at it until someone answers). " + prompts.Slug() + "_announce and " + prompts.Slug() + "_conversation take an " +
-			"optional room (a assistant speaker's room) to speak there. The assistant speakers' night mode (their " +
-			"night volume, the ring dimmed) is switch." + prompts.Slug() + "_<room>_nachtmodus: one automation with a trigger " +
-			"id 'on' and one 'off' and a choose on the trigger. To change an automation that exists (\"Nachtmodus " +
-			"zwischen 22 und 7 Uhr\", \"ab Sonnenuntergang\"), use home_automations update instead, so two never " +
-			"contradict each other.",
+		Description: "Creates a permanent automation in Home Assistant, after the user confirmed it: something that " +
+			"happens again and again at a time, at sunrise or sunset, or when a sensor or device changes. Never " +
+			"for one-off or delayed actions (create_task). If an automation for it exists already ('Nachtmodus " +
+			"erst ab 23 Uhr'), change that one with home_automations update, so two never contradict each other. " +
+			"Get the entity_ids with find_entities first.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {
               "alias": {"type": "string", "description": "short German name"},
               "description": {"type": "string", "description": "what it does, in German"},
-              "config": {"type": "string", "description": "the automation as a JSON object (string)"}},
+              "config": {"type": "string", "description": "` + configHelp() + `"}},
             "required": ["alias", "description", "config"]}`,
 		Channels: tools.Everywhere,
 		Run:      func(args map[string]any, _ tools.Context) string { return s.create(args) },
@@ -384,3 +367,25 @@ func (s *Service) AddTools(r *tools.Registry) {
 
 // idPrefix: the ids of the automations the assistant made (jarvis_ by default).
 func idPrefix() string { return prompts.Slug() + "_" }
+
+// configHelp: how create_home_automation's config is written, as the parameter's description (inside
+// a JSON string: only single quotes). The description of the tool itself says when to use it.
+func configHelp() string {
+	event := func(name, data string) string {
+		return "{'event':'" + prompts.Slug() + "_" + name + "','event_data':{" + data + "}}"
+	}
+	return "the automation as a JSON object (string, with double quotes) in Home Assistant's format: triggers, " +
+		"optional conditions, actions, mode. Example: {'triggers':[{'trigger':'time','at':'19:00:00'}]," +
+		"'conditions':[],'actions':[{'action':'light.turn_on','target':{'entity_id':'light.x'}}],'mode':'single'}. " +
+		"A time trigger fires every day; weekdays: condition {'condition':'time','weekday':['mon','tue']}. " +
+		"Sunset: {'trigger':'sun','event':'sunset','offset':'-00:15:00'}. A state: {'trigger':'state'," +
+		"'entity_id':'...','to':'off','for':'00:05:00'}. " +
+		"What " + prompts.Name() + " can do as an action: speak " + event("announce", "'text':'...'") +
+		"; think and act (search, mail, summarize) " + event("task", "'title':'...','instruction':'...','deliver':'speak'") +
+		" (deliver: speak, email, both, telegram, none); talk WITH whoever is there and wait for the answer " +
+		event("conversation", "'text':'...'") + " (text: the occasion and what to say or ask, in German; optional " +
+		"person: a household name; insist: true keeps at it until someone answers). announce and conversation take an " +
+		"optional room, where one of the assistant's speakers is. Night mode of the assistant's speakers (quiet, ring " +
+		"dimmed): switch." + prompts.Slug() + "_<room>_nachtmodus, as one automation with a trigger id 'on', one 'off' " +
+		"and a choose on the trigger."
+}

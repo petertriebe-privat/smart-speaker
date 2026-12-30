@@ -45,16 +45,12 @@ func (d *device) addBackgroundTools() {
 	bg := &background{running: map[int]*bgTask{}}
 	d.registry.Add(tools.Tool{
 		Name: "start_background_task",
-		Description: "Hands a task that takes a while to a run of its own in the background, with all tools, so the " +
-			"conversation goes on or can end: research across several sources, comparisons and recommendations, " +
-			"plans, longer texts, anything the user does not need to wait for ('schau mal nach …, sag mir dann " +
-			"Bescheid'). Returns at once; tell the user you will come back to it. The result always goes to the user " +
-			"as a message (to keep), and into this conversation as a note while it lasts. thorough: careful thought " +
-			"(slower). Not for what you can answer or do yourself in a moment. Work that takes longer than a few " +
-			"minutes, or needs a computer, a browser or code, goes to Ultron instead (the server agent, its " +
-			"delegate_task: it runs on the owner's subscription without API costs, and its result comes back by " +
-			"itself, into a running conversation too). Give the complete task in German with everything the user " +
-			"said that matters: the run does not know this conversation.",
+		Description: "Does a longer task in the background and sends the result to the user's phone as a message; if this " +
+			"conversation is still open, you get it here too. For research, comparisons, plans and longer texts " +
+			"the user does not need to wait for ('schau mal nach …, sag mir dann Bescheid'). Returns at once: " +
+			"say that the result will come as a message, and the conversation can go on or end. If they wait for " +
+			"the answer now, it is think_harder. Work that needs a computer, a browser or code goes to a " +
+			"connected agent's delegate_task tool, if you have one.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"task": {"type": "string", "description": "the complete task in German"},
                            "thorough": {"type": "boolean", "description": "true: careful thought for comparisons, plans, recommendations"}},

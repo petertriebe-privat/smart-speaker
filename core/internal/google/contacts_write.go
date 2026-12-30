@@ -96,10 +96,10 @@ func (a *Account) saveContact(args map[string]any, _ tools.Context) string {
 func (a *Account) AddContactWriteTools(r *tools.Registry) {
 	r.Add(tools.Tool{
 		Name: "save_contact",
-		Description: "Saves a contact in the user's Google contacts, ONLY after you read out name and number (or address) and " +
-			"the user agreed: a new one (id '', name required), or a phone number, e-mail address or note added to an " +
-			"existing one (id from find_contact; search first so no duplicate is made). For 'speicher die Nummer vom " +
-			"Handwerker'. Numbers as said, e.g. '0171 1234567'.",
+		Description: "Saves a contact in the user's Google contacts: a new one, or a number, e-mail address or note added " +
+			"to an existing one (find_contact first, so no duplicate is made). First read out name and number " +
+			"and ask; call this only after their yes to that. 'Speicher die Nummer vom Handwerker' is the wish, " +
+			"not yet the yes. Numbers as said, e.g. '0171 1234567'.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"id": {"type": "string", "description": "'' = new contact"},
                            "name": {"type": "string", "description": "full name or e.g. 'Elektriker Maier'"},

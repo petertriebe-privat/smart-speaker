@@ -304,19 +304,17 @@ func (s *Service) sendFile(args map[string]any, ctx tools.Context) string {
 func (s *Service) AddTools(r *tools.Registry) {
 	r.Add(tools.Tool{
 		Name: "send_file",
-		Description: "Sends a file to a chat (via telegram: Telegram, or WhatsApp for whom has no Telegram; as a document), " +
-			"by e-mail (as an attachment) or to the printer (PDFs and " +
-			"images). Either a new file you write now (name with extension + content: CSV for tables, which open in " +
-			"Excel or Sheets on the phone; HTML for formatted documents with tables; TXT, JSON, MD), or a stored one " +
-			"(file: e.g. a PDF someone sent over Telegram or WhatsApp, see list_files). Telegram shows no tables and no " +
-			"Markdown in messages: small tables go in the chat as <pre>, larger ones as a CSV or HTML file. New files " +
-			"are kept, so they can be sent on later.",
+		Description: "Sends a file to a chat (Telegram, or WhatsApp for people without Telegram), by e-mail or to the " +
+			"printer (PDFs and images). Either a new one you write now (CSV for tables, HTML for formatted " +
+			"documents, TXT, JSON, MD) or a stored one from list_files, e.g. a PDF someone sent. For larger " +
+			"tables and documents; short texts and links go with send_telegram or send_whatsapp. New files are " +
+			"kept and can be sent on later.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {
               "file": {"type": "string", "description": "name of a stored file to send, '' when you write a new one"},
               "name": {"type": "string", "description": "file name with extension for new content, e.g. kosten-september.csv; '' for a stored file"},
               "content": {"type": "string", "description": "the complete content of a new file as text; '' for a stored file"},
-              "via": {"type": "string", "enum": ["telegram", "email", "print"]},
+              "via": {"type": "string", "enum": ["telegram", "email", "print"], "description": "telegram: the chat, as a document (it shows no tables in messages: small ones go as <pre> in a message, larger ones as a CSV or HTML file); email: as an attachment; print: PDFs and images"},
               "to": {"type": "string", "description": "telegram/email: a person of the household by name or an e-mail address; '' = the user"},
               "text": {"type": "string", "description": "Telegram caption or e-mail subject in German, '' for none"}},
             "required": ["file", "name", "content", "via", "to", "text"]}`,
@@ -325,8 +323,9 @@ func (s *Service) AddTools(r *tools.Registry) {
 	})
 	r.Add(tools.Tool{
 		Name: "list_files",
-		Description: "Lists the stored files (received over Telegram or WhatsApp, or written earlier with send_file), kept in " +
-			"The assistant's Google Drive folder the assistant/Dateien: name, type, size, date, where from. Newest first.",
+		Description: "Lists the stored files, newest first: those received over Telegram or WhatsApp or written with " +
+			"send_file, with name, type, size, date and where from. They are kept in the assistant's Google " +
+			"Drive. To send or print one: send_file.",
 		Parameters: `{"type": "object", "additionalProperties": false, "properties": {}, "required": []}`,
 		Channels:   tools.Everywhere,
 		Run:        func(map[string]any, tools.Context) string { return s.listFiles() },

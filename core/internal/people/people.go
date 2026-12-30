@@ -840,10 +840,10 @@ func (r *Register) AddTools(reg *tools.Registry) {
 	})
 	reg.Add(tools.Tool{
 		Name: "add_person",
-		Description: "Registers a new member of the household so the assistant recognizes them by phone number, Telegram account or " +
-			"e-mail, e.g. 'gib Kontakt X frei': take name, numbers and e-mail address from find_contact. Only the " +
-			"admin may. First read all details out and get its yes. The person then gets a welcome e-mail with the " +
-			"ways to reach the assistant and a Telegram link that connects their account (telegram 0 until then).",
+		Description: "Registers a new member of the household so the assistant recognizes them by phone number, Telegram " +
+			"account or e-mail. Take name, numbers and e-mail address from find_contact. Only the admin may: " +
+			"first read all details out and get their yes. The person then gets a welcome e-mail with the ways " +
+			"to reach the assistant and a Telegram link that connects their account (telegram 0 until then).",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"name": {"type": "string", "description": "first name as the household uses it"},
                            "phones": {"type": "array", "items": {"type": "string"}, "description": "mobile and other numbers with area code"},
@@ -865,8 +865,8 @@ func (r *Register) AddTools(reg *tools.Registry) {
 	})
 	reg.Add(tools.Tool{
 		Name: "update_person",
-		Description: "Changes a registered person. Gives the complete new entry: take the current values from list_people " +
-			"for everything that stays. Only the admin may; read the change out and get his yes first.",
+		Description: "Changes a registered person. Give the complete new entry: take the current values from list_people " +
+			"for everything that stays. Only the admin may; read the change out and get their yes first.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"person": {"type": "string", "description": "name or id of the person"},
                            "name": {"type": "string"},
@@ -874,7 +874,7 @@ func (r *Register) AddTools(reg *tools.Registry) {
                            "telegram": {"type": "integer", "description": "numeric Telegram user id, 0 = unknown"},
                            "email": {"type": "string", "description": "'' = none"},
                            "blocked": {"type": "array", "items": {"type": "string"}, "description": "tool names this person may not use, e.g. phone_call; [] = none"},
-                           "child": {"type": "boolean", "description": "a child: The assistant talks child-friendly"},
+                           "child": {"type": "boolean", "description": "a child: the assistant talks child-friendly"},
                            "notify": {"type": "string", "enum": ["auto", "telegram", "whatsapp"], "description": "channel for notices the assistant sends on its own (e.g. about new e-mails); auto = Telegram if connected, else WhatsApp"}},
             "required": ["person", "name", "phones", "telegram", "email", "blocked", "child", "notify"]}`,
 		Private: true,

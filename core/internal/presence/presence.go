@@ -336,8 +336,9 @@ func (p *Presence) AddTools(r *tools.Registry) {
 	})
 	r.Add(tools.Tool{
 		Name: "locate_person",
-		Description: "Where a person of the household is right now: the address of their phone (Home Assistant app, Google " +
-			"Maps), since when, distance from home. For 'Wo ist Anna gerade?'. Only for the admin.",
+		Description: "Where a person of the household is right now: the address of their phone, since when, distance from " +
+			"home. For 'Wo ist Anna gerade?'; only whether someone is at home is get_presence. Only for the " +
+			"admin.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"person": {"type": "string", "description": "name of the person"}},
             "required": ["person"]}`,

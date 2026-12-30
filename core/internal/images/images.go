@@ -474,7 +474,7 @@ func (s *Service) AddTools(r *tools.Registry) {
 	chat := s.telegramOK()
 	if chat {
 		delivery += `,
-              "telegram": {"type": "boolean", "description": "Send the image to the user's chat on the phone (Telegram, or WhatsApp for whom has no Telegram)"}`
+              "telegram": {"type": "boolean", "description": "Send the image to the user's chat on the phone (Telegram, or WhatsApp for people without Telegram)"}`
 		required += `, "telegram"`
 	}
 	pick := func(withChat, without string) string {
@@ -487,19 +487,19 @@ func (s *Service) AddTools(r *tools.Registry) {
 	// nobody is at the speaker: failures are then reported by mail (or Telegram).
 	r.Add(tools.Tool{
 		Name: "create_image",
-		Description: pick("Generates an image with AI, then prints it on the A4 printer at home, e-mails it as a JPEG "+
-			"attachment and/or sends it to the user's chat (Telegram or WhatsApp). Takes about a minute; returns right away "+
-			"and keeps running in the background. For colouring pages ask for black line art on white and set "+
-			"color to false. Never name protected characters, brands or real people in the prompt (the image "+
-			"model rejects them): describe the look instead. If the user did not say where it should go, ask.",
-			"Generates an image with AI, then prints it on the A4 printer at home and/or e-mails it as a JPEG "+
-				"attachment. Takes about a minute; returns right away and keeps running in the background. For "+
-				"colouring pages ask for black line art on white and set color to false. Never name protected "+
-				"characters, brands or real people in the prompt (the image model rejects them): describe the look "+
-				"instead. If the user did not say where it should go, ask."),
+		Description: pick("Makes a picture with AI and delivers it: printed on A4, by e-mail and/or to the user's chat. If "+
+			"they did not say where it should go, ask. Takes about a minute and goes on in the background. A "+
+			"colouring page: ask for black line art on white, color false. Never name protected characters, "+
+			"brands or real people in the prompt (the image model rejects them): describe the look instead. The "+
+			"last picture once more: send_last_image.",
+			"Makes a picture with AI and delivers it: printed on A4 and/or by e-mail. If the user did not say "+
+				"where it should go, ask. Takes about a minute and goes on in the background. A colouring page: ask "+
+				"for black line art on white, color false. Never name protected characters, brands or real people in "+
+				"the prompt (the image model rejects them): describe the look instead. The last picture once more: "+
+				"send_last_image."),
 		Parameters: `{"type": "object", "additionalProperties": false, "properties": {` + delivery + `,
               "landscape": {"type": "boolean", "description": "Landscape format (Querformat: wider than high, printed sideways on A4); false = portrait"},
-              "prompt": {"type": "string", "description": "Detailed image description, in the chosen format"},
+              "prompt": {"type": "string", "description": "Detailed image description, fitting the chosen format"},
               "title": {"type": "string", "description": "Short name (print job, mail subject, file name)"}},
             "required": [` + required + `, "landscape", "prompt", "title"]}`,
 		Channels: tools.Everywhere,
@@ -509,12 +509,12 @@ func (s *Service) AddTools(r *tools.Registry) {
 	})
 	r.Add(tools.Tool{
 		Name: "send_last_image",
-		Description: pick("Prints, e-mails and/or sends to the chat (Telegram or WhatsApp) the image generated last with create_image again, "+
-			"without generating a new one (e.g. 'druck das Bild auch noch aus', 'schick es auch an ...', "+
-			"'schick es mir aufs Handy'). If an image is still being generated, it takes that one.",
-			"Prints and/or e-mails the image generated last with create_image again, without generating a new "+
-				"one (e.g. 'druck das Bild auch noch aus', 'schick es auch an ...'). If an image is still being "+
-				"generated, it takes that one."),
+		Description: pick("Delivers the picture made last with create_image again, without making a new one: print, e-mail "+
+			"and/or the user's chat ('druck das Bild auch noch aus', 'schick es mir aufs Handy'). If one is "+
+			"still being made, it takes that one.",
+			"Delivers the picture made last with create_image again, without making a new one: print and/or "+
+				"e-mail ('druck das Bild auch noch aus', 'schick es auch an ...'). If one is still being made, it "+
+				"takes that one."),
 		Parameters: `{"type": "object", "additionalProperties": false, "properties": {` + delivery +
 			`}, "required": [` + required + `]}`,
 		Channels: tools.Everywhere,

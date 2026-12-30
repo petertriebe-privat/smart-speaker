@@ -126,13 +126,12 @@ func (a *Announcer) AddTools(r *tools.Registry) {
 		// The M5 offered it to agent runs only (its one conversation was at the speaker). On the
 		// Echo a phone call runs next to the speaker: from there it is the way to say something
 		// at home (16.10.2026 Home Assistant's broadcast reported success and nothing was heard).
-		Description: "Says a text out loud on the speaker at home, the one the assistant itself runs on (announcements, reading out mails or answers; " +
-			"from a phone call: 'erzähl das über den Lautsprecher'). Write it as natural spoken German, without " +
-			"formatting. Only when the user asked for it or your instructions allow it: you do not know which room they are in, so results and " +
-			"reminders nobody asked to hear go to their phone as a message. Not for Echos of Amazon or other speakers " +
-			"(alexa) and not while you talk at the speaker yourself. " +
-			"room: another of the assistant's own speakers by its room or name ('in der Küche'), 'all' for every one of them " +
-			"('Durchsage überall'), '' for this one.",
+		Description: "Says a text out loud on the assistant's own speakers: an announcement in one room or all " +
+			"('Durchsage in allen Räumen: Das Essen ist fertig'), reading out a mail or an answer, also from a " +
+			"phone call ('erzähl das über den Lautsprecher'). Only when the user explicitly asked to hear it " +
+			"there, now or in a planned task or a rule; what nobody asked to hear goes to their phone as a " +
+			"message. Write natural spoken German, without formatting. Use this for announcements, not Home " +
+			"Assistant's broadcast; an Amazon Echo is alexa. Not while you talk at the speaker yourself.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"text": {"type": "string"},
                            "room": {"type": "string", "description": "optional: room or name of another assistant speaker, 'all', '' = here"}},
