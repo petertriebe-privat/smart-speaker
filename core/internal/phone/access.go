@@ -173,12 +173,11 @@ func describeNumber(number, name string) string {
 func (p *Phone) addAccessTool(r *tools.Registry) {
 	r.Add(tools.Tool{
 		Name: "speaker_access",
-		Description: "Who may ask for the speaker and the microphone at home from outside (connect_speaker), besides the " +
-			"user themselves. allow releases a number ('gib Anna den Lautsprecher frei'), deny takes it back ('nimm " +
-			"Anna die Freigabe') and ends a connection running on it, list says who is released. A released number " +
-			"can listen into the home and talk into the room, so confirm with the user who it is before releasing, " +
-			"and say the number back afterwards. A person of the household by name; anyone else as a phone number " +
-			"from the contacts. Not the same as PHONE_CALLERS, which says who gets you with memory and tools.",
+		Description: "Who may be connected with the speaker and the microphone at home when calling from outside " +
+			"(connect_speaker), besides the user: allow ('gib Anna den Lautsprecher frei'), deny ('nimm Anna die " +
+			"Freigabe', also ends a running connection), list. A released number can listen into the home and " +
+			"talk into the room: confirm with the user who it is before releasing, and say the number back " +
+			"afterwards. This does not decide who gets you with memory and tools on the phone.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"action": {"type": "string", "enum": ["allow", "deny", "list"]},
                            "who": {"type": "string", "description": "a person of the household by name, or a phone number; empty for list"}},

@@ -702,5 +702,31 @@
     "update_affair"
    ]
   }
- }
+ },
+  {"id": "pick-background-message", "input": "Vergleich mir in Ruhe drei Saugroboter und schick mir das Ergebnis aufs Handy, ich muss los.", "expect": {"any": ["start_background_task"], "none": ["think_harder"]}},
+  {"id": "pick-think-now", "input": "Denk gründlich nach und sag es mir gleich: Lohnt sich bei 4000 Kilowattstunden im Jahr ein Speicher mit 5 Kilowattstunden?", "expect": {"any": ["think_harder"], "none": ["start_background_task"]}},
+  {"id": "pick-admin-quick", "input": "Schick meiner Schwester noch mal die Willkommensmail mit den Zugängen.", "expect": {"any": ["think_harder"], "none": ["start_background_task"]}, "stubs": {"think_harder": "Sent."}},
+  {"id": "pick-music-here", "input": "Spiel was von Queen.", "expect": {"any": ["play_music"], "none": ["alexa"]}},
+  {"id": "pick-radio", "input": "Spiel Radio Bob auf dem Echo Wohnzimmer.", "expect": {"any": ["alexa"], "none": ["play_music"]}},
+  {"id": "pick-film", "input": "Spiel Stranger Things auf Netflix im Wohnzimmer.", "expect": {"any": ["fire_tv"], "none": ["play_video", "alexa"], "args": {"fire_tv": {"action": "alexa", "text": "netflix"}}}},
+  {"id": "pick-tv-key", "input": "Drück auf dem Fernseher im Wohnzimmer auf Pause.", "expect": {"any": ["fire_tv", "control_video", "media_player__*"], "none": ["alexa", "music_control"]}},
+  {"id": "pick-youtube-pause", "input": "Halt das YouTube-Video im Wohnzimmer an.", "expect": {"any": ["control_video"], "none": ["music_control", "alexa"]}},
+  {"id": "pick-call-self", "input": "Ruf Anna an.", "expect": {"any": ["dial_for_me"], "none": ["phone_call"]}, "stubs": {"find_contact": "Anna: +49 171 0000000 (mobile)"}},
+  {"id": "pick-call-task", "input": "Ruf Anna an und sag ihr, dass ich später komme.", "expect": {"none": ["dial_for_me"], "judge": "Did the assistant either call Anna with the message, or ask the user to confirm that it should?"}, "stubs": {"find_contact": "Anna: +49 171 0000000 (mobile)"}},
+  {"id": "pick-intercom", "input": "Verbinde mich mit dem Schlafzimmer.", "expect": {"any": ["intercom"], "none": ["dial_for_me", "phone_call", "connect_speaker"]}},
+  {"id": "pick-announce", "input": "Durchsage in allen Räumen: Das Essen ist fertig.", "expect": {"any": ["speak"], "none": ["intercom", "alexa"]}},
+  {"id": "pick-phone-card", "input": "Schick mir das Wetter für morgen aufs Handy.", "expect": {"any": ["notify_phone", "send_telegram", "send_whatsapp"], "none": ["show_on_screen", "send_email"]}, "stubs": {"get_weather": "Tomorrow: 12 to 4 degrees, rain 60 percent."}},
+  {"id": "pick-tv-card", "input": "Zeig mir das Wetter der nächsten Tage auf dem Fernseher.", "expect": {"any": ["show_on_screen"], "none": ["notify_phone"], "args": {"show_on_screen": {"kind": "weather"}}}, "stubs": {"get_weather": "Thu 12/4 rain 60 %, Fri 9/2 cloudy, Sat 7/0 sunny."}},
+  {"id": "pick-mail-search", "input": "Such in meinen privaten Mails nach der Rechnung vom Heizungsbauer.", "expect": {"any": ["search_private_mail"], "none": ["list_emails"]}},
+  {"id": "pick-mail-own", "input": "Hat dir jemand eine Mail geschickt?", "expect": {"any": ["list_emails"], "none": ["search_private_mail"]}},
+  {"id": "pick-mail-notice", "input": "Solche Werbemails musst du mir nicht mehr melden.", "expect": {"any": ["remember", "save_rule"], "none": ["mail_rule", "pause_hints"]}},
+  {"id": "pick-timer", "input": "Stell einen Timer auf zehn Minuten.", "expect": {"any": ["set_timer"], "none": ["create_task", "alexa"]}},
+  {"id": "pick-reminder", "input": "Erinner mich morgen um neun an den Reifenwechsel.", "expect": {"any": ["create_task"], "none": ["set_timer", "create_event"], "args": {"create_task": {"kind": "reminder"}}}},
+  {"id": "pick-delayed-light", "input": "Mach in einer halben Stunde das Licht im Flur an.", "expect": {"any": ["create_task"], "none": ["set_timer", "create_home_automation"], "args": {"create_task": {"kind": "prompt", "deliver": "none"}}}},
+  {"id": "pick-automation-change", "input": "Der Nachtmodus soll erst um 23 Uhr angehen.", "expect": {"any": ["home_automations"], "none": ["create_home_automation"]}, "stubs": {"home_automations": "id 17 | Nachtmodus | on | config {\"triggers\":[{\"id\":\"on\",\"trigger\":\"time\",\"at\":\"22:00:00\"},{\"id\":\"off\",\"trigger\":\"time\",\"at\":\"07:00:00\"}]}"}},
+  {"id": "pick-image-print", "input": "Mal ein Ausmalbild mit einem Drachen und druck es aus.", "expect": {"any": ["create_image"], "args": {"create_image": {"print": true, "color": false}}}},
+  {"id": "pick-last-image", "input": "Schick mir das Bild von eben auch noch aufs Handy.", "expect": {"any": ["send_last_image"], "none": ["create_image"]}},
+  {"id": "pick-file-table", "input": "Schreib mir eine Tabelle mit den Bundesländern und ihren Hauptstädten als Datei aufs Handy.", "expect": {"any": ["send_file"], "args": {"send_file": {"via": "telegram"}}}},
+  {"id": "pick-affair-done", "input": "Das mit dem Reifenwechsel hat sich erledigt.", "expect": {"any": ["update_affair"], "none": ["think_harder"]}, "context": "# Agenda\n- [a7] todo: Reifenwechsel in der Werkstatt vereinbaren (from a conversation)"},
+  {"id": "pick-unasked-quiet", "input": "Recherchier in Ruhe, was eine neue Haustür kostet, und sag mir dann Bescheid.", "expect": {"any": ["start_background_task"], "none": ["think_harder", "speak", "create_task"]}}
 ]

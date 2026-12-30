@@ -51,10 +51,11 @@ func (s *Service) AddTools(r *tools.Registry) {
 	}
 	r.Add(tools.Tool{
 		Name: "web_search",
-		Description: "Searches the web for anything current or not known otherwise: news, facts, events, prices, opening " +
-			"hours Places does not have. Returns a short summary and sources with title, link, date and an " +
-			"excerpt. Limited per month: one well-phrased search per question, search again only if the " +
-			"sources do not answer it. Name the source when it matters.",
+		Description: "Searches the web for anything current or not known otherwise: news, facts, events, prices. Returns " +
+			"a short summary and sources with title, link, date and an excerpt. Every search costs money: one " +
+			"well-phrased search per question, another only if the sources do not answer it. Name the source " +
+			"when it matters. Not for places and opening hours (find_place), weather (get_weather) or routes " +
+			"(travel_time).",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"query": {"type": "string", "description": "the search, in the language that suits the topic"},
                            "topic": {"type": "string", "enum": ["general", "news"], "description": "news: current events"},

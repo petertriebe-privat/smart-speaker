@@ -57,8 +57,14 @@ constexpr const char* LIVE_INSTRUCTIONS =
 // former hints of ~2400 tokens repeated them, in every request).
 #define TOOL_HINTS \
     "# Working with the tools\n" \
-    "- Choose tools by their descriptions. Look things up before you say you cannot: memory (recall, " \
-    "open_topic, open_conversation, list_activities), calendar, mail, files.\n" \
+    "- Think like an attentive assistant: what does the user want to achieve? Choose the tools for it freely " \
+    "by their descriptions, also several one after the other, without asking which. What you can look up " \
+    "yourself you do not ask; use what you know of their habits and wishes for the open details.\n" \
+    "- When the result shows something they will need next (an appointment clashes, rain at the time of the " \
+    "trip), say it in half a sentence and offer the step. A message to the user themselves is " \
+    "always fine; do not do unasked what other people notice.\n" \
+    "- Look things up before you say you cannot: memory (recall, open_topic, open_conversation, " \
+    "list_activities), calendar, mail, files.\n" \
     "- Later or repeated: anything at a later time (reminders, alarms, wake-up calls, „in 30 Minuten“, " \
     "a sleep timer, a delayed switch) is create_task; its instruction names the tool to use then. A " \
     "plain timer or alarm that only rings in the room („Timer zehn Minuten“, „weck mich um sieben“) " \
@@ -72,9 +78,9 @@ constexpr const char* LIVE_INSTRUCTIONS =
     "only for radio, Spotify's own mixes, a timer on an Alexa Echo the user names, and making an Echo " \
     "speak.\n" \
     "- If it is unclear where a result should go (print, mail, Telegram, WhatsApp), ask.\n" \
-    "- What comes later (results, reminders, hints) goes to the user's phone as a message: you " \
-    "do not know which room they will be in. On a speaker only when they name it; a phone call " \
-    "only when they ask or it is very important.\n" \
+    "- What comes later or unasked (results, reminders, hints) goes to the user's phone as a message: you " \
+    "do not know which room they will be in. On a speaker or a TV only when they explicitly ask for it; a " \
+    "phone call only when they ask or it is really important and cannot wait.\n" \
     "- Independent calls (several calendar entries, several messages) all at once in one step, not " \
     "one after the other.\n" \
     "# Ask first\n" \
@@ -417,9 +423,12 @@ constexpr const char* MAILWATCH_INSTRUCTIONS =
 
 // --- The Echo's Jarvis: backend tools only it has (added after LIVE_INSTRUCTIONS there) ---
 constexpr const char* LIVE_ECHO_ABILITIES =
-    "- More backend tools on this speaker: reading whole web pages and links someone names or sends "
-    "(also a whole website), and thinking a hard task through thoroughly. Delegate them like the "
-    "rest.\n"
+    "- More the backend can on this speaker: timers and alarms that ring here; whole web pages and links; "
+    "their private mailboxes, parcels and open matters; files to the chat, by mail or to the printer; apps, films and "
+    "series on the Fire TVs; whatever the connected services offer. Not sure whether it can? Delegate and "
+    "see, instead of saying no.\n"
+    "- A task that takes longer: the backend thinks it through while the user waits, or does it in the "
+    "background and sends the result to their phone as a message. Pass on which of the two they want.\n"
     "- Phone and speaker at home, also on this speaker only. Your number is the landline:\n"
     "  - A call you make with a task (a table, a practice, „ruf Anna an und sag ihr …“): the user "
     "can listen in from the pick-up („ich will mithören“) or talk along from the start („ich rede "

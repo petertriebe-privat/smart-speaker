@@ -232,8 +232,9 @@ func (a *Account) AddSheetTools(r *tools.Registry) {
             "required": ["sheet", "values", "columns"]}`,
 		Private: true, Channels: tools.Everywhere, Run: a.addSheetRow})
 	r.Add(tools.Tool{
-		Name:        "update_sheet_row",
-		Description: "Replaces one row of a table (row number from read_sheet), to correct an entry.",
+		Name: "update_sheet_row",
+		Description: "Replaces one row of a table (row number from read_sheet), to correct an entry. Give the whole row, " +
+			"also what stays.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"sheet": {"type": "string"},
                            "row": {"type": "integer"},

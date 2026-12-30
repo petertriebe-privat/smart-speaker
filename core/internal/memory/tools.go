@@ -349,16 +349,16 @@ func (m *Memory) AddTools(r *tools.Registry) {
 	})
 	r.Add(tools.Tool{
 		Name: "list_activities",
-		Description: "The assistant's activity log: who contacted it when, over which channel (speaker at home, phone call to or from " +
-			"The assistant, Telegram, e-mail, calls for the user, unknown callers), and what it was about, also calls without " +
-			"a conversation. Use it for questions like 'Hat Max heute angerufen und was wollte er?' or 'Was hat Anna " +
-			"gestern per Telegram gemacht?'. Newest first; open_conversation gives a transcript.",
+		Description: "The assistant's activity log: who contacted it when, over which channel, and what it was about, " +
+			"also calls without a conversation. For 'Hat Max heute angerufen und was wollte er?', 'Was hat Anna " +
+			"gestern per Telegram gemacht?'. Newest first; open_conversation gives a transcript. What was talked " +
+			"about on a topic is recall.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {
               "person": {"type": "string", "description": "name of a person of the household, '' = everyone"},
               "date": {"type": "string", "description": "YYYY-MM-DD or YYYY-MM, '' = the last 7 days"},
               "channel": {"type": "string", "enum": ["", "speaker", "phone_in", "phone_out", "telegram", "whatsapp", "email", "call_for", "guest"],
-                          "description": "'' = all; phone_in: someone called the assistant, phone_out: The assistant called a person of the household, call_for: The assistant called someone else for the user, guest: an unknown number called"}},
+                          "description": "'' = all; phone_in: someone called the assistant, phone_out: the assistant called a person of the household, call_for: the assistant called someone else for the user, guest: an unknown number called"}},
             "required": ["person", "date", "channel"]}`,
 		Run: func(args map[string]any, ctx tools.Context) string {
 			person := ""

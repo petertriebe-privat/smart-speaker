@@ -7,7 +7,6 @@ import (
 
 	"echo-assistant/internal/agent"
 	"echo-assistant/internal/live"
-	"echo-assistant/internal/prompts"
 	"echo-assistant/internal/tools"
 )
 
@@ -24,10 +23,11 @@ import (
 func (d *device) addLaterTools() {
 	d.registry.Add(tools.Tool{
 		Name: "notify_phone",
-		Description: "Sends the user a notification to their phone (the assistant's app; in the car on its screen too): a " +
-			"title, a short text for the notification itself, and the card a tap opens, with its kind and blocks " +
-			"as for show_on_screen. For what the user wants to have on the phone („schick mir das aufs Handy“). " +
-			"Longer texts, files and links go better by chat (message)." + prompts.Text("SCREEN_TEMPLATES"),
+		Description: "Sends a notification with a card to the user's phone (the assistant's app; in the car on its screen " +
+			"too): title, a short text, and what a tap opens. For what they want to see on the phone at a glance " +
+			"('schick mir das Wetter aufs Handy'). Long texts, links and lists to keep: send_telegram or " +
+			"send_whatsapp; files: send_file. Choose kind and blocks by the templates in the description of " +
+			"show_on_screen.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"title": {"type": "string"}, "text": {"type": "string", "description": "one to three sentences"},
                            "kind": {"type": "string", "description": "the card's kind as for show_on_screen (info, list, weather, calendar, route, search …)"},

@@ -716,14 +716,15 @@ func (s *Service) AddTools(r *tools.Registry) {
             "required": ["name", "url"]}`,
 		Private: true, Channels: tools.Everywhere, Run: s.connectServer})
 	r.Add(tools.Tool{
-		Name:        "disconnect_mcp_server",
-		Description: "Disconnects an MCP server: its tools disappear and its token is deleted.",
+		Name: "disconnect_mcp_server",
+		Description: "Disconnects a connected service (MCP server): its tools disappear and its token is deleted. Confirm " +
+			"with the user first.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"name": {"type": "string"}}, "required": ["name"]}`,
 		Private: true, Channels: tools.Everywhere, Run: s.disconnectServer})
 	r.Add(tools.Tool{
 		Name:        "list_mcp_servers",
-		Description: "Lists the connected MCP servers with status and tools.",
+		Description: "Lists the connected services (MCP servers) with status and tools.",
 		Parameters:  `{"type": "object", "additionalProperties": false, "properties": {}, "required": []}`,
 		Private:     true, Channels: tools.Everywhere, Run: s.listServers})
 }

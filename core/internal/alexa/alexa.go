@@ -163,15 +163,13 @@ func (s *Service) AddTools(r *tools.Registry) {
 	}
 	r.Add(tools.Tool{
 		Name: "alexa",
-		Description: "Controls the Amazon Echo speakers (Alexa) at home through Home Assistant. action command sends text to " +
-			"the Echo as if the user had said it to Alexa: radio ('spiel Radio Bob'), Spotify's own mixes (Mix der " +
-			"Woche, Daily Mix), a timer or alarm on an Alexa Echo the user names (one ringing here is set_timer). Not for other music, podcasts or controlling what " +
-			"plays (the Spotify tools), not for lights or other smart home devices (Home Assistant tools), not for " +
-			"the volume (Home Assistant) and not for Fire TVs (fire_tv). action speak makes the " +
-			"Echo say text, announce plays it as an announcement with a chime. device: the Echo's name or its room; " +
-			"an unclear device returns the list.",
+		Description: "Controls the Amazon Echo speakers (Alexa). action command says something to Alexa, as the user " +
+			"would: radio ('spiel Radio Bob'), Spotify's own mixes (Mix der Woche, Daily Mix), a timer on an " +
+			"Echo the user names. speak lets an Echo say a text, announce does it with a chime. Not for other " +
+			"music (play_music, music_control), lights and devices or an Echo's volume (Home Assistant), a timer " +
+			"here (set_timer) or Fire TVs (fire_tv).",
 		Parameters: `{"type": "object", "additionalProperties": false,
-            "properties": {"device": {"type": "string", "description": "e.g. 'Echo Wohnzimmer' or 'Wohnzimmer'"},
+            "properties": {"device": {"type": "string", "description": "the Echo's name or its room, e.g. 'Wohnzimmer'; an unclear one returns the list"},
                            "action": {"type": "string", "enum": ["command", "speak", "announce"]},
                            "text": {"type": "string", "description": "German: the Alexa command without 'Alexa', or the sentence to say"}},
             "required": ["device", "action", "text"]}`,

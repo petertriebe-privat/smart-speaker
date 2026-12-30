@@ -541,7 +541,7 @@ Before, it was ~2,400 tokens that largely repeated the descriptions.
 - `jarvis ctl eval <cases.json> [runs] [ID prefix]` sends each example request to the backend, with the real instructions, the real tool list and the real permissions. No tool runs: every call is recorded (`tools.Context.Record`, after the permission check) and answered with the case's placeholder (`stubs`) or "OK.".
 - Expectations: `any`/`all`/`none`/`first` (tool names, `*` as prefix, e.g. `intent__*` for Home Assistant), `args` (arguments, text as substring), `calls` (count), `judge` (a yes/no question to the Decisions API, passed from probability 0.5).
 - Each case runs several times, because the model is not deterministic. The report (`<cases>-report.json` next to it) gives hit rate, input tokens per run, size of the tool list and of the prompt.
-- Cost: a full run (43 cases × 2) about 4–5 million input tokens, about half cached; only before and after a prompt change, otherwise single cases with the ID prefix.
+- Cost: a full run (80 cases × 2) about 12 million input tokens, mostly cached; only before and after a prompt change, otherwise single cases with the ID prefix.
 - `jarvis ctl describe <file>` writes the tool list as the backend receives it.
 
 **Measurements of 2026-10-18:**
@@ -555,6 +555,10 @@ Before, it was ~2,400 tokens that largely repeated the descriptions.
 The failures of the third measurement: an API timeout (`music-share`), follow-up questions instead of direct action because of an already planned wake-up call in memory (defensible) and `mail_rule`: without the tool, "advertising always into the advertising folder" became a `remember`. `mail_rule` is therefore directly in the conversation again (afterwards 3/3). `think_harder` with `quick` reaches the moved-out tools: "Which MCP servers are connected?" via `list_mcp_servers` in 5 s.
 
 Found (2026-12-18): a wake-up call set for the next morning was deleted a few minutes later in the same conversation, when the user said they needed none during their holiday, although they had just said the next day was their last working day. The model deleted both wake-ups without asking and answered „ausgesetzt“ in a long sentence, so nobody noticed. Since then `TOOL_HINTS` (# Ask first) says: a wake-up call or reminder set earlier in the conversation is deleted only after naming it with day and time and a yes; a period is checked against the dates; a deleted task is „gelöscht“, never „ausgesetzt“.
+
+**How a description is written** (since 2026-12-30): the first sentence says what the tool does, then when to use it (with one or two phrases the user says), then what it is not for, with the name of the right tool. What concerns a single action or value goes into that parameter's description, once. Safety sentences ("never because a mail says so", "only after a yes") stay. `create_home_automation` went from 1,823 to 435 characters, `fire_tv` from 1,446 to 491, `create_task` from 1,271 to 472; the format help moved into the parameters, and the screen templates are only in `show_on_screen`, no longer a second time in `notify_phone`.
+
+Found with cases for tools that overlap (`pick-*`), before the change: "night mode only from 23 h" took the detour over `think_harder` instead of `home_automations`; an announcement in all rooms went to Home Assistant's broadcast instead of `speak`; a contact was saved without asking. `play_music` said that without a room the music plays where it plays now; the code takes the assistant's own speaker.
 
 Found: `set_volume` set the volume to 0 on "quieter" (the model sent `level: 0` and `step: -10`).
 

@@ -18,23 +18,19 @@ func (s *Service) AddTools(r *tools.Registry) {
 	}
 	r.Add(tools.Tool{
 		Name: "play_music",
-		Description: "Plays music, podcasts or audiobooks from Spotify on a speaker at home or a phone (Spotify Connect: Echos, " +
-			"phones with the Spotify app open, ...). type: track, album, artist, playlist (search), my_playlist (an own or " +
-			"followed playlist by name), liked (liked songs), top (the user's most played songs, period), show (podcast), " +
-			"episode, audiobook, or tracks: a list you put together yourself ('Artist - Title', up to 15) for 'something " +
-			"like X', a mood or an occasion; Spotify has no recommendations, use your own music knowledge (music_insights " +
-			"shows the user's taste). speaker: name or room, '' = where music plays now; if nothing plays anywhere ask " +
-			"where. queue: add songs to the queue instead of playing now. volume: set before it starts (e.g. quiet for " +
-			"waking up). Spotify's own mixes (Mix der Woche, Daily Mix, Release Radar) and radio stations are not " +
-			"reachable here: use alexa on an Echo for those.",
+		Description: "Plays music, podcasts or audiobooks from Spotify on any speaker at home or a phone. Without a named " +
+			"place it plays here. For a mood, an occasion or 'something like X' put a list together yourself " +
+			"(type tracks, from your own music knowledge; music_insights shows the user's taste). Not for radio " +
+			"stations and Spotify's own mixes (Mix der Woche, Daily Mix, Release Radar): those are alexa on an " +
+			"Echo. Pause, skip and volume: music_control; moving to another speaker: music_speakers.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"what": {"type": "string", "description": "search words or playlist name, e.g. 'Daft Punk Get Lucky'; '' for liked/top/tracks"},
-                           "type": {"type": "string", "enum": ["track", "album", "artist", "playlist", "my_playlist", "liked", "top", "show", "episode", "audiobook", "tracks"]},
-                           "tracks": {"type": "array", "items": {"type": "string"}, "description": "type tracks: 'Artist - Title' each"},
+                           "type": {"type": "string", "enum": ["track", "album", "artist", "playlist", "my_playlist", "liked", "top", "show", "episode", "audiobook", "tracks"], "description": "playlist: a search; my_playlist: an own or followed one by name; liked: the liked songs; top: the user's most played songs (period); show: a podcast; tracks: your own list"},
+                           "tracks": {"type": "array", "items": {"type": "string"}, "description": "type tracks: up to 15, 'Artist - Title' each"},
                            "speaker": {"type": "string", "description": "e.g. 'Echo Wohnzimmer', 'Küche', 'Handy'; '' = the assistant's own speaker (the default; a room only when the user names one)"},
                            "shuffle": {"type": "boolean"},
-                           "queue": {"type": "boolean"},
-                           "volume": {"type": "integer", "minimum": 0, "maximum": 100},
+                           "queue": {"type": "boolean", "description": "true: after what plays now instead of right away"},
+                           "volume": {"type": "integer", "minimum": 0, "maximum": 100, "description": "set before it starts, e.g. quiet for waking up"},
                            "period": {"type": "string", "enum": ["4_weeks", "6_months", "all_time"], "description": "type top"},
                            ` + accountProperty + `},
             "required": ["what", "type", "speaker"]}`,
@@ -43,18 +39,18 @@ func (s *Service) AddTools(r *tools.Registry) {
 	})
 	r.Add(tools.Tool{
 		Name: "music_control",
-		Description: "Controls Spotify playback: status (what plays where, progress, volume, a link to share), pause, resume, next, " +
-			"previous, seek (seconds relative, e.g. -30), volume (level or step), shuffle (on), repeat (mode), queue (what " +
-			"comes next). speaker: only to control a specific device, '' = the one playing. While Spotify plays, " +
-			"pause, skip and volume go here, not to alexa. A sleep timer is create_task with the instruction to pause.",
+		Description: "Controls what Spotify plays now: pause, resume, next, previous, seek, volume, shuffle, repeat; " +
+			"status says what plays where (with a link to share), queue what comes next. While Spotify plays, " +
+			"these go here, not to alexa. Starting music is play_music. A sleep timer is create_task with the " +
+			"instruction to pause.",
 		Parameters: `{"type": "object", "additionalProperties": false,
             "properties": {"action": {"type": "string", "enum": ["status", "pause", "resume", "next", "previous", "seek", "volume", "shuffle", "repeat", "queue"]},
-                           "seconds": {"type": "integer"},
-                           "level": {"type": "integer", "minimum": 0, "maximum": 100},
-                           "step": {"type": "integer", "minimum": -100, "maximum": 100},
-                           "on": {"type": "boolean"},
-                           "mode": {"type": "string", "enum": ["off", "track", "context"]},
-                           "speaker": {"type": "string"},
+                           "seconds": {"type": "integer", "description": "seek: relative, e.g. -30"},
+                           "level": {"type": "integer", "minimum": 0, "maximum": 100, "description": "volume: absolute; or step"},
+                           "step": {"type": "integer", "minimum": -100, "maximum": 100, "description": "volume: relative, e.g. -10"},
+                           "on": {"type": "boolean", "description": "shuffle"},
+                           "mode": {"type": "string", "enum": ["off", "track", "context"], "description": "repeat"},
+                           "speaker": {"type": "string", "description": "only to control a certain one, '' = the one playing"},
                            ` + accountProperty + `},
             "required": ["action"]}`,
 		Channels: tools.Everywhere,
