@@ -125,7 +125,7 @@ func (d *device) writeReport(path string, results []evalResult, passed, total, t
 	// what every request carries: the tool list and the fixed instructions (~4 bytes a token)
 	list, _ := json.Marshal(d.registry.Describe(tools.Context{Channel: tools.Voice}))
 	data, _ := json.MarshalIndent(map[string]any{"passed": passed, "total": total, "input_tokens": tokens,
-		"tools": len(d.registry.Describe(tools.Context{Channel: tools.Voice})), "tool_list_bytes": len(list),
+		"tools": tools.Count(d.registry.Describe(tools.Context{Channel: tools.Voice})), "tool_list_bytes": len(list),
 		"delegation_instructions_bytes": len(prompts.Text("DELEGATION_INSTRUCTIONS")),
 		"seconds":                       int(time.Since(started).Seconds()), "model": prompts.Text("DELEGATION_MODEL"), "cases": results}, "", " ")
 	os.WriteFile(path, data, 0o600)

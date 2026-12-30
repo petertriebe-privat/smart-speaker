@@ -371,6 +371,7 @@ type Session struct {
 	outMu          sync.Mutex // keeps GPT Live's audio in order while the held audio is queued
 	working        bool
 	workingSince   time.Time
+	backendDue     bool // GPT Live's backend owes a result (backendFailed)
 	slowCalls      int
 	endRequested   time.Time
 	heardUser      bool
@@ -576,6 +577,7 @@ func (s *Session) Start(req Request) bool {
 	s.paused.Store(false) // a conversation never starts held (SetPaused)
 	s.pending, s.voiceMs, s.up = s.pending[:0], 0, audio.Upsampler{}
 	s.working, s.slowCalls, s.heardUser, s.silentEnd, s.closingOffered = false, 0, false, false, false
+	s.backendDue = false
 	s.insisting, s.attempts = req.Reason != "" && req.Insist, 0
 	s.endRequested, s.greetAt, s.usage, s.notices, s.toolLog = time.Time{}, time.Time{}, 0, nil, nil
 	s.checked, s.checkedAt, s.checks = time.Time{}, time.Time{}, 0

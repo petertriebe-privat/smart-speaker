@@ -42,6 +42,11 @@ Google services [google.md](google.md); for the planned Android app [mobile.md](
     the silence limit is `ANSWER_TIMEOUT_MS` instead of `IDLE_TIMEOUT_MS` (`promisePending`, the
     turn's tool runs counted by `tools::voiceRuns`). The M5 writes no wake records, so the Echo's
     `heard_user` label fix does not apply.
+  - The backend breaks off (event `error` or `response.failed` while a result is due): the working
+    state ends and `LIVE_BACKEND_FAILED` has the model tell the user (`backendFailed`, as on the
+    Echo, 30.12.2026). Home Assistant's administration tools are not offered
+    (`adminTool`; there is no tool search here), and `cleanSchema` leaves out formats JSON Schema
+    does not define: one of them made OpenAI fail every request (the Echo's `16-assistant.md`).
   - From the first voice GPT Live connects ahead (`warm`): no audio, no greeting, no timers; a
     quick command or a silent end closes it without a tone (`dropWarm`). At the wake word the worker
     opens a TLS connection to OpenAI (`first_words::prepare`) for transcription and the Decisions

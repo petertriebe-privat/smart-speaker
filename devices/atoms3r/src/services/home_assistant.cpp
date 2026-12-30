@@ -23,6 +23,24 @@ bool loaded = false;
 // retry and the room sensor's report, wake word and peer link stalled (19.10.2026).
 volatile uint32_t unreachableAt = 0;
 
+// HA's own administration (as core/internal/homeassistant, adminTool), offered since 2026.12 by an MCP
+// server that serves all of HA's LLM APIs: 50 more tools. Left out: the M5 has no tool search.
+bool adminTool(const char* name)
+{
+    static const char* const DOMAINS[] = {"automation__", "blueprint__", "config__",        "energy__",
+                                          "hassio__",     "history__",   "repairs__",       "search__",
+                                          "system_log__", "trace__",     "system_health__"};
+    static const char* const TOOLS[] = {"homeassistant__call_action",    "homeassistant__render_template",
+                                        "homeassistant__search_actions", "scene__get_config",
+                                        "scene__list_scenes",            "script__get_config",
+                                        "script__list_scripts"};
+    for (const char* domain : DOMAINS)
+        if (!strncmp(name, domain, strlen(domain))) return true;
+    for (const char* tool : TOOLS)
+        if (!strcmp(name, tool)) return true;
+    return false;
+}
+
 void noteStatus(int status) { unreachableAt = status < 0 ? max<uint32_t>(1, millis()) : 0; }
 
 // One JSON-RPC request. Returns the "result" member, or an error text in `error`.
@@ -213,6 +231,11 @@ bool loadTools()
         return false;
     }
     tools = response["result"]["tools"];
+    JsonArray list = tools.as<JsonArray>();
+    for (size_t i = list.size(); i-- > 0;)
+        if (adminTool(list[i]["name"] | "")) list.remove(i);
+        else cleanSchema(list[i]["inputSchema"]);
+    tools.shrinkToFit();
     loaded = true;
     Serial.print("[Home Assistant] Tools:");
     for (JsonObjectConst tool : tools.as<JsonArrayConst>()) Serial.printf(" %s", (const char*)(tool["name"] | "?"));

@@ -77,6 +77,7 @@ uint32_t lastActivity = 0;  // speech, transcript or backend progress: delays ha
 uint32_t workingSince = 0;
 uint32_t greetAt = 0;       // millis() of the greeting if nobody speaks until then, 0 = none
 bool working = false;       // delegated work running
+bool backendDue = false;    // the backend owes a result (backendFailed)
 int slowCalls = 0;          // slow tools running in the registry's worker (results still due)
 // The tools that ran with their results, for the memory: it records what the assistant did, not what it
 // said he did (#71, as core Ended.Tools). Slow calls wait for their result by call id.
@@ -566,6 +567,7 @@ void sendResult(const String& callId, const String& output)
     JsonDocument next;
     next["type"] = "response.create";
     sendJson(next);
+    backendDue = true;
     setWorking();  // the backend continues with the result
 }
 
@@ -706,6 +708,7 @@ void onDelegation(JsonObjectConst delegation)
 {
     greetAt = 0;
     delegatedTurn = true;
+    backendDue = true;
     setWorking();
     portENTER_CRITICAL(&backendMux);
     backend.delegations++;
@@ -721,6 +724,20 @@ void onDelegation(JsonObjectConst delegation)
     sendJson(reply);
 }
 
+// The backend broke off (an error event or response.failed): no result will come. Only logged, the
+// session counted as working for THINKING_TIMEOUT_MS and the user heard nothing (the Echo's live
+// session, 30.12.2026). An error while no result is due (a rejected note) changes nothing.
+void backendFailed()
+{
+    if (!backendDue) return;
+    backendDue = false;
+    working = slowCalls > 0;
+    lastActivity = millis();
+    nudgedTurn = true;  // no reminder to delegate the same again
+    Serial.println("[Backend] broke off without a result: the user is told");
+    sendCommentary(LIVE_BACKEND_FAILED);
+}
+
 // Progress of the hosted Responses backend (web search, tool calls).
 void onBackendEvent(JsonObjectConst event)
 {
@@ -734,11 +751,17 @@ void onBackendEvent(JsonObjectConst event)
     JsonObjectConst item = event["item"];
     if (is(type, "response.output_item.done") && is(item["type"] | "", "function_call"))
         onFunctionCall(item);
+    else if (is(type, "response.failed")) {
+        Serial.printf("[Backend] failed: %s\n", event["response"]["error"]["message"] | "");
+        backendFailed();
+    }
     // The backend is done; the silence timer starts now, while the assistant speaks the result. Not while
     // a slow tool still runs: after his "Einen Moment" the result is still due (a 31 s fire_tv call
     // was dropped when the conversation ended at 10 s of silence).
-    else if (finished)
+    else if (finished) {
         working = slowCalls > 0;
+        backendDue = false;
+    }
 }
 
 void onApiError(const String& message)
@@ -749,6 +772,7 @@ void onApiError(const String& message)
     }
     Serial.printf("\n[API error] %s\n", message.c_str());
     status::showError(message, 15000);
+    backendFailed();
 }
 
 void onEvent(const char* payload, size_t length)
@@ -1413,7 +1437,7 @@ void startSession(bool wakeWord, bool call, const String& number, const String& 
     portENTER_CRITICAL(&backendMux);
     backend = Backend{};
     portEXIT_CRITICAL(&backendMux);
-    working = false;
+    working = backendDue = false;
     slowCalls = 0;
     toolLog = "";
     pendingCalls.clear();

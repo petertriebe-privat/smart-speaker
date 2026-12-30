@@ -449,6 +449,26 @@ func (s *Service) describe(ctx tools.Context) []any {
 	return out
 }
 
+// group: a server with many tools is a namespace the model searches (tools.Provider.Group); those of
+// a small one are in every request, without the extra step.
+func (s *Service) group(name string) (space, about string) {
+	sv, _ := s.owner(name)
+	if sv == nil {
+		return "", ""
+	}
+	s.mu.Lock()
+	many := len(sv.tools) > prompts.Int("MCP_EAGER_TOOLS", 10)
+	s.mu.Unlock()
+	if !many {
+		return "", ""
+	}
+	about = "The connected service " + sv.name + "."
+	if sv.description != "" {
+		about = "The connected service " + sv.name + ": " + sv.description
+	}
+	return prefix(sv.name), about
+}
+
 // owner: the server and its own name of an offered tool; nil if unknown.
 func (s *Service) owner(name string) (*server, string) {
 	s.mu.Lock()
@@ -675,7 +695,7 @@ func (s *Service) listServers(map[string]any, tools.Context) string {
 func (s *Service) AddTools(r *tools.Registry) {
 	r.AddProvider(tools.Provider{Name: "mcp", Describe: s.describe,
 		Has:  func(name string) bool { sv, _ := s.owner(name); return sv != nil },
-		Call: s.call, Channels: tools.Everywhere})
+		Call: s.call, Channels: tools.Everywhere, Group: s.group})
 	r.Add(tools.Tool{
 		Name: "connect_mcp_server",
 		Description: "Connects an MCP server (Model Context Protocol, Streamable HTTP) so that its tools become the assistant's " +
