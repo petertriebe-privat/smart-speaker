@@ -275,11 +275,33 @@ negatives became digital silence instead of noise.
 Replayed at six offsets, v9b and v10 are equal on the 594 held-out false starts: at 0.80 41 and 36 of them fire
 at one offset or more (the single run says 19 and 17), of the 56 real calls all do. So v10 is no worse overall.
 
-v11 (being trained, 30.12.2026) changes that: positives stay at an RMS of 40 or more in their loudest half
+v11 (30.12.2026, trained on the PC) changes that: positives stay at an RMS of 40 or more in their loudest half
 second, or at the level they were recorded with if that is lower, but at least 20 (`levels.Audible`); a new set `quiet_negative` (weight 4, penalty 2.5) of made-up silent rooms and the
 devices' silent pieces (`quiet/devices`), never turned down; three learning rates (0.001, 0.0003, 0.0001)
 instead of two; and more hard negatives. Sets made before must be made again (move them out of `features/`):
-`synthetic_positive`, `real_positive`, `field_positive`, `hard_negative`.
+`synthetic_positive`, `real_positive`, `field_positive`, `hard_negative`. The labels came without
+transcription: a near miss with no detection, request or conversation on any device within 60 s and no second
+near miss within 10 s is a negative (711 more hard negatives, 177 more held out).
+
+The five steps with the fewest ambient false accepts were chosen before the clips were looked at. At 0.80, the
+rates being the share of six offsets that fire (`phase_eval.py`):
+
+| | v9b | v10 | **v11 step 11 000** | v11 step 12 000 (`best_weights`) |
+|---|---|---|---|---|
+| older held-out false starts (594) | 3.5 % | 3.0 % | **1.2 %** | 0.8 % |
+| new held-out false starts (177) | 6.7 % | 3.6 % | **1.6 %** | 1.0 % |
+| of all 771, fire at one offset or more | 72 | 48 | **18** | 14 |
+| real calls (56) | 99.7 % | 98.5 % | **98.8 %** | 97.9 % |
+| silent clips (88) that fire at one offset or more | 5 | 1 | **0** | 0 |
+| v10's silent start, offsets of 24 | 0 | 4 | **0** | 0 |
+| guided takes (183) | 141 | 134 | **140** | 128 |
+| of these with music (32) | 19 | 17 | **12** | 6 |
+
+Step 8000 hears too little (81/183 guided takes), 4000 and 18 000 have more false starts (3.0 and 4.9 % on the
+older clips). Music is v11's weak case. Step 12 000 misses one real call at every offset. The lead may be
+smaller in use: v9b fired most of the new clips itself, and the step was picked with these tests. At 0.90 step
+11 000 falls from 1.2 to 0.7 % on the older clips and hears 12 guided takes fewer. Go and LiteRT agree on four
+clips, within 2/255.
 
 The Go detector is not bit-exact with LiteRT on quiet input: on the silent clips 1-24 of 99
 inferences differ, by up to 63/255 with v4 and mostly up to 7 (at most 22) with v5, in both
