@@ -302,6 +302,10 @@ older clips). Music is v11's weak case. Step 12 000 misses one real call at ever
 smaller in use: v9b fired most of the new clips itself, and the step was picked with these tests. At 0.90 step
 11 000 falls from 1.2 to 0.7 % on the older clips and hears 12 guided takes fewer. Go and LiteRT agree on four
 clips, within 2/255.
+In use since 30.12.2026 on the three Echos at 0.80, v9b kept as `wakemodel/jarvis-v9b.tflite`. The first real
+call on the Dot scored only 0.83 (over the cutoff at three of six offsets): watch for missed calls. v10's 40 h on
+the Dot against v9b's 67 h before: 22.9 starts a day (24.7), 8.4 of them with nobody speaking (14.7), 93 near
+misses (139).
 
 The Go detector is not bit-exact with LiteRT on quiet input: on the silent clips 1-24 of 99
 inferences differ, by up to 63/255 with v4 and mostly up to 7 (at most 22) with v5, in both
