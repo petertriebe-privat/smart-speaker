@@ -3,7 +3,7 @@ module echo-assistant
 go 1.26.12
 
 require (
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	golang.org/x/crypto/x509roots/fallback v0.0.0-20261215175312-e3d827ec6894
 )
 
