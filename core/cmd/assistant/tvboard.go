@@ -64,7 +64,8 @@ func (d *device) delegateOptions(req live.Request, thread *string) agent.Options
 	}
 	p := session.Profile()
 	return agent.Options{Instructions: d.backendInstructions(req), Thread: thread, Person: req.Person, Origin: req.Origin(),
-		Model: p.Backend, Effort: cmp.Or(p.Effort, "low"), Channel: tools.Voice, Room: room, Conversation: session}
+		Model: p.Backend, Effort: cmp.Or(p.Effort, "low"), Channel: tools.Voice, Room: room, Conversation: session,
+		Asked: session.AskedAt()}
 }
 
 // The protocol of the conversation, chosen in Home Assistant on the Fire TV (for comparing; the

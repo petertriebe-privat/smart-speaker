@@ -333,8 +333,10 @@ type Session struct {
 	assistantSaid    strings.Builder
 	assistantDelta   time.Time
 	delegatedTurn    bool
-	toolTurn         bool     // a tool ran since the user last spoke (nudgeIfClaimed)
-	toolLog          []string // the tools that ran with their results, for Ended.Tools
+	userAt           time.Time // the user's last words
+	delegatedAt      time.Time // the last delegation
+	toolTurn         bool      // a tool ran since the user last spoke (nudgeIfClaimed)
+	toolLog          []string  // the tools that ran with their results, for Ended.Tools
 	nudgedTurn       bool
 	micQ             chan micPacket  // to micSender
 	micGen           int             // conversation number: queued audio of an earlier one is dropped
@@ -588,6 +590,7 @@ func (s *Session) Start(req Request) bool {
 	// "Ich starte Ihre Lieblingslieder" was nudged in the next conversation (18.10.2026)
 	s.assistantSaid.Reset()
 	s.assistantDelta, s.delegatedTurn, s.nudgedTurn, s.toolTurn = time.Time{}, false, false, false
+	s.userAt, s.delegatedAt = time.Time{}, time.Time{}
 	s.turnUser.Reset()
 	s.turnDone, s.turnStartAt, s.turnAction = false, 0, -1
 	s.micGen++

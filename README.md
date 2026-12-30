@@ -73,6 +73,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   Decisions API (gpt-6-luna, 0.3-0.6 s).
 - Thinking harder (`think_harder`), background tasks that report back later, research split into
   parallel runs *(Echo)*; reading web pages and whole websites (Tavily).
+- One monthly budget for web searches over all devices, by what Tavily bills beyond the free plan; once
+  it is spent the assistant asks before it searches on *(Echo)*.
 - Notices into a running conversation: reminders, results, an urgent mail, an appointment coming
   close.
 

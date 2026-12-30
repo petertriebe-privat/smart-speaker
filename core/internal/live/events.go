@@ -104,7 +104,7 @@ func (s *Session) onEvent(data []byte) {
 		if s.insisting {
 			log.Printf("[Speaker] the user answered after %d attempts", s.attempts+1)
 		}
-		s.insisting, s.heardUser = false, true
+		s.insisting, s.heardUser, s.userAt = false, true, s.lastActivity
 		s.assistantSaid.Reset()
 		s.delegatedTurn, s.nudgedTurn, s.toolTurn = false, false, false
 		if s.turnDone || s.turnUser.Len() == 0 {
@@ -133,7 +133,7 @@ func (s *Session) onEvent(data []byte) {
 		json.Unmarshal(ev.Delegation, &d)
 		log.Printf("[Delegation] %s", d.Target)
 		s.mu.Lock()
-		s.delegatedTurn = true
+		s.delegatedTurn, s.delegatedAt = true, time.Now()
 		// Realtime and Gemini: runDelegate answers with the error itself
 		s.backendDue = !s.realtime() && s.gem.Load() == nil
 		s.mu.Unlock()
@@ -309,7 +309,8 @@ func (s *Session) onFunctionCall(name, arguments, callID string) {
 	s.toolTurn = true
 	s.mu.Unlock()
 	req := s.Request()
-	ctx := tools.Context{Channel: req.Channel(), Person: req.Person, Origin: req.Origin(), Conversation: s}
+	ctx := tools.Context{Channel: req.Channel(), Person: req.Person, Origin: req.Origin(), Conversation: s,
+		Asked: s.AskedAt()}
 	if !req.Phone {
 		ctx.Room = s.opts.Room
 	}

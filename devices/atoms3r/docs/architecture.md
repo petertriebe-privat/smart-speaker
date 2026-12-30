@@ -227,7 +227,7 @@ Google services [google.md](google.md); for the planned Android app [mobile.md](
   the serial suite.
 - Web search ([services/websearch](../src/services/websearch.cpp)): with `TAVILY_API_KEY` the
   device asks Tavily itself (basic search, 1 credit, 1,000 free a month, counted as `tavily` in
-  `/quota.json`): a short answer plus 5 sources with up to 600 characters each. OpenAI's hosted
+  `/quota.json`; the other devices share a budget in dollars, `devices/echo/docs/16-assistant.md`): a short answer plus 5 sources with up to 600 characters each. OpenAI's hosted
   `web_search` costs $10 per 1,000 calls plus the search content as input tokens; without a key it
   is still used. api.tavily.com runs on AWS (Amazon Root CA 1, RSA, so the ECDHE-RSA suites fit).
   What OpenAI bills, by line item and day: `tools/openai_costs.py` (needs an admin key).

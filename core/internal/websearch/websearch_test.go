@@ -38,13 +38,13 @@ func TestFormatImages(t *testing.T) {
 
 func TestHostedWithoutKey(t *testing.T) {
 	var r tools.Registry
-	New(config.Secrets{}, nil).AddTools(&r)
+	New(config.Secrets{}).AddTools(&r)
 	list := r.Describe(tools.Context{Channel: tools.Voice})
 	if len(list) != 1 || list[0].(map[string]any)["type"] != "web_search" {
 		t.Fatalf("hosted tool: %v", list)
 	}
 	r = tools.Registry{}
-	New(config.Secrets{"TAVILY_API_KEY": "k"}, nil).AddTools(&r)
+	New(config.Secrets{"TAVILY_API_KEY": "k"}).AddTools(&r)
 	if list := r.Describe(tools.Context{Channel: tools.Voice}); list[0].(map[string]any)["type"] != "function" {
 		t.Fatalf("own tool: %v", list)
 	}

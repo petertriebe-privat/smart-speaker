@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Channel: where a call comes from; a tool is offered and runs only in its channels.
@@ -33,6 +34,9 @@ type Context struct {
 	// Conversation: the voice conversation the call comes from (nil outside one). Several run at
 	// once (speaker and phone): tools like end_call act on their own.
 	Conversation Conversation
+	// Asked: when the user's words this run answers came, in a conversation or a chat; zero when nobody
+	// is there to ask (a scheduled task, a mail, an event, a run in the background).
+	Asked time.Time
 	// Stop, if set, is closed when the user stops the run the call belongs to.
 	Stop <-chan struct{}
 	// Record, if set, takes the call instead of the tool (the evaluation: what the model would

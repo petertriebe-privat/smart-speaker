@@ -92,6 +92,7 @@ func (d *device) setupShared() {
 	d.peers.Handle("/tool", d.serveTool)
 	d.peers.Handle("/conversation", d.serveConversation)
 	d.peers.Handle("/context", d.serveContext)
+	d.peers.Handle("/search_budget", d.serveSearchBudget)
 	d.peers.Handle("/state", d.serveState)              // failover.go
 	d.peers.Handle("/handover", d.serveHandover)        // failover.go
 	d.peers.Handle("/google_login", d.serveGoogleLogin) // failover.go, for a member M5
@@ -99,6 +100,7 @@ func (d *device) setupShared() {
 		return
 	}
 	log.Print("[Shared] memory, tasks and people are the primary device's")
+	d.svc.searchBudget.Primary = d.remoteSearchBudget
 	d.registry.SetRemote(d.remoteTool, sharedWrite, sharedRead)
 	notes, rules, profile, tasksCtx := assistant.Notes, assistant.Rules, assistant.Profile, d.svc.agent.Tasks
 	assistant.Notes = func(withIDs bool, person string) string {
@@ -155,6 +157,36 @@ func (d *device) remoteText(q sharedContext, local func() string) string {
 		return local()
 	}
 	return a.Text
+}
+
+type sharedBudget struct {
+	Grant   bool `json:"grant,omitempty"`
+	Granted int  `json:"granted"` // US dollars on top this month
+}
+
+// remoteSearchBudget: what the user allowed for web searches beyond the budget, kept by the primary.
+func (d *device) remoteSearchBudget(grant bool) (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*contextTimeout) // it may ask Tavily first
+	defer cancel()
+	body, _ := json.Marshal(sharedBudget{Grant: grant})
+	out, err := d.peers.CallPrimary(ctx, "/search_budget", body)
+	if err != nil {
+		return 0, err
+	}
+	var a sharedBudget
+	err = json.Unmarshal(out, &a)
+	return a.Granted, err
+}
+
+func (d *device) serveSearchBudget(body []byte) ([]byte, error) {
+	if !d.cfg.Settings.Primary {
+		return nil, errNotPrimary
+	}
+	var q sharedBudget
+	if err := json.Unmarshal(body, &q); err != nil {
+		return nil, err
+	}
+	return json.Marshal(sharedBudget{Granted: d.svc.searchBudget.Serve(q.Grant)})
 }
 
 // shareConversation: on a secondary, a finished conversation goes to the primary; false = keep it

@@ -481,7 +481,11 @@ constexpr const char* GEMINI_MODEL = "gemini-3.8-flash";
 constexpr uint32_t GEMINI_TIMEOUT_MS = 180000;           // a 24 min video took 13.6 s (30.09.)
 constexpr int GEMINI_MONTHLY_LIMIT = 1000;               // requests counted in /quota.json
 // web_search over Tavily (TAVILY_API_KEY in secrets.h; services/websearch).
-constexpr int TAVILY_MONTHLY_LIMIT = 1000;               // basic searches (1 credit each); free: 1,000
+constexpr int TAVILY_MONTHLY_LIMIT = 1000;               // the M5 only: basic searches (1 credit each)
+// core/ (Echos, TV, phone, browser): one budget for all of them, by what Tavily bills beyond the free plan
+constexpr int SEARCH_BUDGET_USD = 10;                    // a month; then the assistant asks before it searches
+constexpr int SEARCH_BUDGET_STEP_USD = 5;                // what a yes allows on top, for that month
+constexpr float TAVILY_CREDIT_USD = 0.008f;              // pay as you go (docs.tavily.com, 30.12.2026)
 constexpr int TAVILY_RESULTS = 5;                        // sources per search
 constexpr size_t TAVILY_EXCERPT_CHARS = 600;             // of each source's text given to the model
 constexpr uint32_t TAVILY_TIMEOUT_MS = 20000;

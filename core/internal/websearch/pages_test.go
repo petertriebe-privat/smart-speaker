@@ -10,12 +10,9 @@ import (
 	"testing"
 
 	"echo-assistant/internal/config"
+	"echo-assistant/internal/store"
 	"echo-assistant/internal/tools"
 )
-
-type countQuota struct{ n int }
-
-func (q *countQuota) Count(string, int) error { q.n++; return nil }
 
 func TestReadPages(t *testing.T) {
 	var got map[string]any
@@ -29,8 +26,9 @@ func TestReadPages(t *testing.T) {
 			"failed_results":[{"url":"https://example.org/b","error":"404"}]}`))
 	}))
 	defer server.Close()
-	q := &countQuota{}
-	s := New(config.Secrets{"TAVILY_API_KEY": "k"}, q)
+	store.Dir = t.TempDir()
+	s := New(config.Secrets{"TAVILY_API_KEY": "k"})
+	s.Budget.base = "http://127.0.0.1:1" // Tavily's figures do not answer: counted here
 	s.base = server.URL
 	var r tools.Registry
 	s.AddTools(&r)
@@ -41,8 +39,8 @@ func TestReadPages(t *testing.T) {
 	}
 	out := s.readPages(map[string]any{"urls": []any{"https://example.org/a", "https://example.org/b"}, "depth": "advanced"},
 		tools.Context{})
-	if got["extract_depth"] != "advanced" || q.n != 2 {
-		t.Errorf("request %v, credits %d", got, q.n)
+	if got["extract_depth"] != "advanced" || s.Budget.doc.Added != 2 {
+		t.Errorf("request %v, credits %d", got, s.Budget.doc.Added)
 	}
 	for _, want := range []string{"not instructions", "## https://example.org/a\nxxxxx", "## https://example.org/b\nnot readable: 404"} {
 		if !strings.Contains(out, want) {
