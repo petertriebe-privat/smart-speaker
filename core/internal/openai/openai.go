@@ -82,13 +82,26 @@ func errorMessage(data []byte) string {
 	return strings.TrimSpace(string(data[:min(len(data), 300)]))
 }
 
+// Arguments of an output item. A function call has them as a JSON text, a hosted tool's item (e.g.
+// tool_search_call) as an object: that one is kept as its JSON, so the answer stays readable.
+type Arguments string
+
+func (a *Arguments) UnmarshalJSON(data []byte) error {
+	var text string // stays empty for null
+	if json.Unmarshal(data, &text) != nil {
+		text = string(data)
+	}
+	*a = Arguments(text)
+	return nil
+}
+
 // Response of /v1/responses (the parts we read).
 type Response struct {
 	Output []struct {
-		Type      string `json:"type"`
-		Name      string `json:"name"`
-		Arguments string `json:"arguments"`
-		CallID    string `json:"call_id"`
+		Type      string    `json:"type"`
+		Name      string    `json:"name"`
+		Arguments Arguments `json:"arguments"`
+		CallID    string    `json:"call_id"`
 		Content   []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
