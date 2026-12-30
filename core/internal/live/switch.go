@@ -109,7 +109,7 @@ func (s *Session) switchTo(p voiceprofile.Profile, gen int) {
 	s.conn, s.cancel = conn, func() { stop(); cancel() }
 	before := s.gem.Swap(g)
 	s.usageBefore = s.usage // the new session counts from 0
-	s.working, s.lastActivity, s.greetAt = false, time.Now(), time.Time{}
+	s.working, s.backendDue, s.lastActivity, s.greetAt = false, false, time.Now(), time.Time{}
 	s.assistantSaid.Reset()
 	// nudged: „Erledigt“ from the new voice is no announcement that needs a tool (it changed it again)
 	s.delegatedTurn, s.nudgedTurn, s.toolTurn, s.rtThread = false, true, false, ""

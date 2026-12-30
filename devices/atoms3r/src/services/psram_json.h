@@ -22,6 +22,30 @@ public:
     }
 };
 
+// Leaves out every "format" JSON Schema does not define (as core/internal/tools/schema.go): Home
+// Assistant's "lower" next to certain enums made OpenAI answer every request with HTTP 500.
+inline void cleanSchema(JsonVariant schema)
+{
+    static const char* const KNOWN[] = {"date-time", "date", "time", "duration", "email", "hostname",
+                                        "ipv4",      "ipv6", "uri",  "uuid",     "regex"};
+    if (schema.is<JsonArray>()) {
+        for (JsonVariant element : schema.as<JsonArray>()) cleanSchema(element);
+        return;
+    }
+    JsonObject object = schema.as<JsonObject>();
+    if (object.isNull()) return;
+    if (const char* format = object["format"].as<const char*>()) {
+        bool known = false;
+        for (const char* name : KNOWN) known = known || !strcmp(format, name);
+        if (!known) object.remove("format");
+    }
+    for (JsonPair member : object) {
+        const char* key = member.key().c_str();  // values, not schemas:
+        if (strcmp(key, "default") && strcmp(key, "const") && strcmp(key, "enum") && strcmp(key, "examples"))
+            cleanSchema(member.value());
+    }
+}
+
 // A document serialized into PSRAM, for requests and events of any size: Arduino's String
 // corrupts content beyond 64 KB (measured 28.09.: the length was right, but the bytes past
 // 65536 overwrote the start; GPT Live rejected session.start with "invalid character ','

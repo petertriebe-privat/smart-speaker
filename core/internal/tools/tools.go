@@ -63,6 +63,9 @@ type Provider struct {
 	Has      func(name string) bool
 	Call     func(name string, args map[string]any, ctx Context) string
 	Channels Channel
+	// Group, if set: the namespace of a tool the model loads only when it searches for it
+	// (search.go), with what it is for; "" = the tool is in every request.
+	Group func(name string) (space, about string)
 }
 
 // Denied, if set, says why ctx.Person may not use a tool ("" = allowed); the people register
@@ -165,13 +168,16 @@ func (r *Registry) Describe(ctx Context) []any {
 	r.mu.Unlock()
 	skip := func(name string) bool { return ctx.Channel == Voice && rare[name] }
 	list := make([]any, 0, len(entries))
+	var found spaces
 	for _, e := range entries {
 		if p := e.provider; p != nil {
 			if p.Channels&ctx.Channel != 0 {
 				for _, f := range p.Describe(ctx) {
-					if m, ok := f.(map[string]any); !ok || !skip(fmt.Sprint(m["name"])) {
-						list = append(list, f)
+					m, ok := f.(map[string]any)
+					if ok && skip(fmt.Sprint(m["name"])) || ok && found.add(p, m) {
+						continue
 					}
+					list = append(list, f)
 				}
 			}
 			continue
@@ -189,7 +195,7 @@ func (r *Registry) Describe(ctx Context) []any {
 		list = append(list, map[string]any{"type": "function", "name": t.Name,
 			"description": t.Description, "parameters": schema})
 	}
-	return list
+	return append(list, found.tools()...)
 }
 
 // Names of all registered fixed tools (status output).
@@ -309,8 +315,9 @@ func Bool(args map[string]any, name string, def bool) bool {
 	return def
 }
 
-// Function builds a Responses function definition (for providers).
+// Function builds a Responses function definition (for providers), with a schema OpenAI takes
+// (CleanSchema).
 func Function(name, description string, parameters json.RawMessage) map[string]any {
 	return map[string]any{"type": "function", "name": name, "description": description,
-		"parameters": parameters}
+		"parameters": CleanSchema(parameters)}
 }

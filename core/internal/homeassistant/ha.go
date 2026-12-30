@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +54,50 @@ func (h *HA) Run() {
 	}
 }
 
+// adminDomains, adminTools: HA's own administration, offered since 2026.12 by an MCP server that
+// serves all of HA's LLM APIs, beside the control of the devices (/api/mcp/assist has only that).
+// They are rarely needed: in namespaces the model searches (group). Scripts the user exposed
+// ("script__<name>") are none.
+var (
+	adminDomains = map[string]bool{"automation": true, "blueprint": true, "config": true, "energy": true,
+		"hassio": true, "history": true, "repairs": true, "search": true, "system_health": true,
+		"system_log": true, "trace": true}
+	adminTools = map[string]bool{"homeassistant__call_action": true, "homeassistant__render_template": true,
+		"homeassistant__search_actions": true, "scene__get_config": true, "scene__list_scenes": true,
+		"script__get_config": true, "script__list_scripts": true}
+)
+
+func adminTool(name string) bool {
+	domain, _, prefixed := strings.Cut(name, "__")
+	return prefixed && adminDomains[domain] || adminTools[name]
+}
+
+// adminWrites: an administration tool that changes something (deletes an area, changes the
+// configuration, runs any action). Not offered: a voice conversation asks nobody for a
+// confirmation, and whoever speaks in the room may call it.
+func adminWrites(name string) bool {
+	if !adminTool(name) {
+		return false
+	}
+	_, verb, _ := strings.Cut(name, "__")
+	for _, reads := range []string{"get_", "list_", "search_", "render_template"} {
+		if strings.HasPrefix(verb, reads) {
+			return false
+		}
+	}
+	return verb != "search"
+}
+
+// group: the namespace of an administration tool (tools.Provider.Group).
+func group(name string) (space, about string) {
+	if !adminTool(name) {
+		return "", ""
+	}
+	domain, _, _ := strings.Cut(name, "__")
+	return "home_assistant_" + domain, "Looks into Home Assistant itself (" + strings.ReplaceAll(domain, "_", " ") +
+		"), for questions about its setup, not for controlling devices."
+}
+
 func (h *HA) load() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -60,6 +105,8 @@ func (h *HA) load() error {
 	if err != nil {
 		return err
 	}
+	offered := len(list)
+	list = slices.DeleteFunc(list, func(t mcp.Tool) bool { return adminWrites(t.Name) })
 	h.mu.Lock()
 	h.tools = list
 	h.mu.Unlock()
@@ -67,7 +114,7 @@ func (h *HA) load() error {
 	for i, t := range list {
 		names[i] = t.Name
 	}
-	log.Printf("[Home Assistant] tools: %s", strings.Join(names, " "))
+	log.Printf("[Home Assistant] %d of %d tools: %s", len(list), offered, strings.Join(names, " "))
 	return nil
 }
 
@@ -80,7 +127,8 @@ func (h *HA) Loaded() bool {
 // Provider for the tool registry.
 func (h *HA) Provider() tools.Provider {
 	return tools.Provider{
-		Name: "home_assistant",
+		Name:  "home_assistant",
+		Group: group,
 		Describe: func(tools.Context) []any {
 			h.mu.Lock()
 			defer h.mu.Unlock()

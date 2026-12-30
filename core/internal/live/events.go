@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"echo-assistant/internal/prompts"
 	"echo-assistant/internal/textutil"
 	"echo-assistant/internal/tools"
 	"echo-assistant/internal/transcript"
@@ -30,6 +31,8 @@ type event struct {
 	EventID       string `json:"event_id"`
 	SourceEventID string `json:"source_event_id"`
 	Error         struct {
+		Type    string `json:"type"`
+		Code    string `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
 }
@@ -130,6 +133,8 @@ func (s *Session) onEvent(data []byte) {
 		log.Printf("[Delegation] %s", d.Target)
 		s.mu.Lock()
 		s.delegatedTurn = true
+		// Realtime and Gemini: runDelegate answers with the error itself
+		s.backendDue = !s.realtime() && s.gem.Load() == nil
 		s.mu.Unlock()
 		s.setWorking()
 	case "response.event":
@@ -152,7 +157,8 @@ func (s *Session) onEvent(data []byte) {
 			s.fail(ev.Error.Message)
 			return
 		}
-		log.Printf("[API error] %s", ev.Error.Message)
+		log.Printf("[API error] %s (type %q, code %q)", ev.Error.Message, ev.Error.Type, ev.Error.Code)
+		s.backendFailed()
 	default:
 		// Protocol discovery: each unknown event type once, with its start.
 		if _, seen := seenTypes.LoadOrStore(ev.Type, true); !seen {
@@ -236,9 +242,35 @@ func (s *Session) setWorking() {
 	s.mu.Unlock()
 }
 
+// backendFailed: the backend broke off (an error event or response.failed): no result will come.
+// Only logged, the session counted as working for THINKING_TIMEOUT_MS: the animation ran on, nothing
+// was said, and no reminder came (30.12.2026, five delegations in one conversation). The user is told.
+// An error while no result is due (a rejected note) changes nothing.
+func (s *Session) backendFailed() {
+	s.mu.Lock()
+	due := s.backendDue
+	if due {
+		s.backendDue = false
+		s.working = s.slowCalls > 0
+		s.lastActivity = time.Now()
+		s.nudgedTurn = true // no reminder to delegate the same again
+	}
+	s.mu.Unlock()
+	if due {
+		log.Print("[Backend] broke off without a result: the user is told")
+		s.Commentary(prompts.Text("LIVE_BACKEND_FAILED"))
+	}
+}
+
 func (s *Session) onBackend(raw json.RawMessage) {
 	var ev struct {
-		Type string `json:"type"`
+		Type     string `json:"type"`
+		Response struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		} `json:"response"`
 		Item struct {
 			Type      string `json:"type"`
 			Name      string `json:"name"`
@@ -257,10 +289,13 @@ func (s *Session) onBackend(raw json.RawMessage) {
 	}
 	if ev.Type == "response.output_item.done" && ev.Item.Type == "function_call" {
 		s.onFunctionCall(ev.Item.Name, ev.Item.Arguments, ev.Item.CallID)
+	} else if ev.Type == "response.failed" {
+		log.Printf("[Backend] failed: %s (code %q)", ev.Response.Error.Message, ev.Response.Error.Code)
+		s.backendFailed()
 	} else if finished {
 		// The silence timer starts now, not while a slow tool still runs.
 		s.mu.Lock()
-		s.working = s.slowCalls > 0
+		s.working, s.backendDue = s.slowCalls > 0, false
 		s.mu.Unlock()
 	}
 }
@@ -314,6 +349,9 @@ func (s *Session) sendResult(callID, output string) {
 	}
 	s.send(map[string]any{"type": "response.item.create",
 		"item": map[string]any{"type": "function_call_output", "call_id": callID, "output": output}})
+	s.mu.Lock()
+	s.backendDue = !s.realtime() && s.gem.Load() == nil
+	s.mu.Unlock()
 	s.send(map[string]any{"type": "response.create"})
 	s.setWorking()
 }

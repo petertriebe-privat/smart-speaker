@@ -326,6 +326,7 @@ bool loadTools(Server& server, JsonDocument& list, int& offered, String& error)
             entry["description"] = "[" + server.name + "] " + description;
             JsonObject parameters = entry["parameters"].to<JsonObject>();
             if (tool["inputSchema"].is<JsonObjectConst>()) parameters.set(tool["inputSchema"].as<JsonObjectConst>());
+            cleanSchema(parameters);
             parameters["type"] = "object";
             if (!parameters["properties"].is<JsonObject>()) parameters["properties"].to<JsonObject>();
         }

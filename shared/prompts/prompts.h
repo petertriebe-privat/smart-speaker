@@ -970,6 +970,13 @@ constexpr const char* LIVE_PROMISE_NUDGE =
     "and the user is waiting. Delegate the exact task now; if it cannot be done, say so in one "
     "sentence.";
 
+// Commentary when the backend broke off with an error before any result (voice/live_session):
+// without it the user waits for an answer that never comes.
+constexpr const char* LIVE_BACKEND_FAILED =
+    "System note, not from the user: the backend you delegated to broke off with a technical error. No "
+    "result will come, and whether everything was done is unknown. Tell the user so in one short sentence "
+    "and offer to try again. Do not delegate again before the user asks for it, and do not guess the answer.";
+
 // Commentary while nobody answers it ({n}: the attempt; voice/live_session).
 constexpr const char* LIVE_SPEAKER_AGAIN =
     "System note, not from the user: still no answer (attempt {n}). Address the user again, a bit "
