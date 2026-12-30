@@ -26,6 +26,9 @@ import (
 const (
 	filePath  = "mcp.json"
 	listPages = 5 // tools/list pages read at most
+	// searchedTools of a server at most, in place of MCP_MAX_TOOLS: with the tool search only those
+	// the model looks for get into a request (n8n offers 77, 30.12.2026)
+	searchedTools = 200
 )
 
 // config is one entry of mcp.json (the M5's shape).
@@ -51,6 +54,8 @@ type offeredTool struct {
 	Name        string // "<prefix>_<tool>"
 	Tool        string // the server's own name
 	Description string // "[<server>] ..." cut to MCP_DESCRIPTION_CHARS
+	Changes     bool   // the server says so itself (annotations): it waits for a yes
+	Topic       string // its part of a server with many tools (topics.go)
 	Parameters  json.RawMessage
 }
 
@@ -273,6 +278,9 @@ const deviceMark = "[device]"
 // device-only tools and the number the server offers.
 func (sv *server) loadTools(ctx context.Context) ([]offeredTool, []string, int, error) {
 	maxTools := prompts.Int("MCP_MAX_TOOLS", 25)
+	if prompts.Bool("TOOL_SEARCH", true) {
+		maxTools = searchedTools
+	}
 	maxDesc := prompts.Int("MCP_DESCRIPTION_CHARS", 600)
 	var list []offeredTool
 	var device []string
@@ -295,6 +303,9 @@ func (sv *server) loadTools(ctx context.Context) ([]offeredTool, []string, int, 
 				Title       string         `json:"title"`
 				Description string         `json:"description"`
 				InputSchema map[string]any `json:"inputSchema"`
+				Annotations struct {
+					ReadOnly *bool `json:"readOnlyHint"`
+				} `json:"annotations"`
 			} `json:"tools"`
 			NextCursor string `json:"nextCursor"`
 		}
@@ -332,6 +343,7 @@ func (sv *server) loadTools(ctx context.Context) ([]offeredTool, []string, int, 
 			list = append(list, offeredTool{
 				Name: offeredName(sv.name, t.Name), Tool: t.Name,
 				Description: "[" + sv.name + "] " + description, Parameters: params,
+				Changes: t.Annotations.ReadOnly != nil && !*t.Annotations.ReadOnly && !contains(freeChanges, t.Name),
 			})
 		}
 		cursor = reply.NextCursor
@@ -339,6 +351,7 @@ func (sv *server) loadTools(ctx context.Context) ([]offeredTool, []string, int, 
 			break
 		}
 	}
+	setTopics(list)
 	return list, device, offered, nil
 }
 
@@ -465,6 +478,9 @@ func (s *Service) group(name string) (space, about string) {
 	about = "The connected service " + sv.name + "."
 	if sv.description != "" {
 		about = "The connected service " + sv.name + ": " + sv.description
+	}
+	if topic := s.topic(name); topic != "" {
+		return prefix(sv.name) + "_" + topic, about + " Here: " + strings.ReplaceAll(topic, "_", " ") + "."
 	}
 	return prefix(sv.name), about
 }
@@ -695,7 +711,7 @@ func (s *Service) listServers(map[string]any, tools.Context) string {
 func (s *Service) AddTools(r *tools.Registry) {
 	r.AddProvider(tools.Provider{Name: "mcp", Describe: s.describe,
 		Has:  func(name string) bool { sv, _ := s.owner(name); return sv != nil },
-		Call: s.call, Channels: tools.Everywhere, Group: s.group})
+		Call: s.call, Channels: tools.Everywhere, Group: s.group, Confirm: s.changes})
 	r.Add(tools.Tool{
 		Name: "connect_mcp_server",
 		Description: "Connects an MCP server (Model Context Protocol, Streamable HTTP) so that its tools become the assistant's " +

@@ -12,7 +12,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -73,8 +72,7 @@ func adminTool(name string) bool {
 }
 
 // adminWrites: an administration tool that changes something (deletes an area, changes the
-// configuration, runs any action). Not offered: a voice conversation asks nobody for a
-// confirmation, and whoever speaks in the room may call it.
+// configuration, runs any action): only for the admin and after a yes (tools.Provider.Confirm).
 func adminWrites(name string) bool {
 	if !adminTool(name) {
 		return false
@@ -94,8 +92,8 @@ func group(name string) (space, about string) {
 		return "", ""
 	}
 	domain, _, _ := strings.Cut(name, "__")
-	return "home_assistant_" + domain, "Looks into Home Assistant itself (" + strings.ReplaceAll(domain, "_", " ") +
-		"), for questions about its setup, not for controlling devices."
+	return "home_assistant_" + domain, "Home Assistant's own administration (" + strings.ReplaceAll(domain, "_", " ") +
+		"): look into its setup or change it. Not for controlling devices."
 }
 
 func (h *HA) load() error {
@@ -105,8 +103,6 @@ func (h *HA) load() error {
 	if err != nil {
 		return err
 	}
-	offered := len(list)
-	list = slices.DeleteFunc(list, func(t mcp.Tool) bool { return adminWrites(t.Name) })
 	h.mu.Lock()
 	h.tools = list
 	h.mu.Unlock()
@@ -114,7 +110,7 @@ func (h *HA) load() error {
 	for i, t := range list {
 		names[i] = t.Name
 	}
-	log.Printf("[Home Assistant] %d of %d tools: %s", len(list), offered, strings.Join(names, " "))
+	log.Printf("[Home Assistant] %d tools: %s", len(list), strings.Join(names, " "))
 	return nil
 }
 
@@ -128,7 +124,7 @@ func (h *HA) Loaded() bool {
 func (h *HA) Provider() tools.Provider {
 	return tools.Provider{
 		Name:  "home_assistant",
-		Group: group,
+		Group: group, Confirm: adminWrites,
 		Describe: func(tools.Context) []any {
 			h.mu.Lock()
 			defer h.mu.Unlock()

@@ -135,6 +135,7 @@ func (d *device) setupServices() {
 	s.agent = &agent.Agent{Registry: r, Persona: assistant.Persona, Rules: s.memory.Rules,
 		Notes: s.memory.Context, Context: assistant.Context}
 	r.Add(thinkHarderTool(s.agent))
+	r.AddConfirm()
 	d.addBackgroundTools() // background.go
 	d.addFanOutTool()
 	s.tasks = tasks.New(s.people, tasks.Runner{
@@ -326,7 +327,7 @@ func (d *device) setupServices() {
 	if chats.Configured() {
 		s.images.Telegram = chats
 	}
-	s.images.Announce = s.announcer.Speak
+	s.images.Tell = func(text, person string) string { return s.people.Message(person, text) }
 	s.images.Busy = d.anyOpen
 	go d.imageResults()
 	s.files = files.New(secrets, s.people)
@@ -469,7 +470,6 @@ func (d *device) setupServices() {
 		}
 		screens.AddTools(r)
 		s.screens = screens
-		s.people.OnMessage = d.screenHint // hints on the TVs that are on (screenlive.go)
 	}
 	go d.keepTVs(s) // the Fire TVs repaired and their the assistant app kept running (tvkeep.go)
 	s.spotify = spotify.New(secrets, s.people)
@@ -482,7 +482,8 @@ func (d *device) setupServices() {
 	r.SetRare("add_person", "update_person", "remove_person", "send_welcome", "sort_mail",
 		"connect_mcp_server", "disconnect_mcp_server", "list_mcp_servers", "google_login", "dream",
 		"speaker_access", "crawl_website", "map_website", "pause_task", "run_task", "affair_trust",
-		"media_player__HassMediaSearchAndPlay") // Home Assistant's: overlaps play_music
+		"media_player__HassMediaSearchAndPlay",                           // Home Assistant's: overlaps play_music
+		"assist_satellite__broadcast", "assist_satellite__HassBroadcast") // reached no speaker (checkBroadcast); speak does
 	// The Echo itself as a Spotify Connect speaker: the default "here" for play_music.
 	if name := d.cfg.Settings.SpotifyName; name != "" {
 		exe, _ := os.Executable()
@@ -623,7 +624,7 @@ func (d *device) addLiveTools() {
 		// Music that does not start on the phone: the app tells why it may not (battery saver)
 		s.spotify.PhoneHint = func() string { return phoneToolCall("phone_power", map[string]any{}) }
 	}
-	d.addLaterTools() // notify_phone, research_later (later.go)
+	d.addLaterTools() // notify_phone (later.go)
 	d.addRelayTool()
 	// Every Echo registers: the FritzBox rings them all, a secondary one only rings along (#63).
 	s.phone.SetSecondary(!d.cfg.Settings.Primary)
@@ -797,7 +798,7 @@ func (d *device) imageResults() {
 		log.Printf("[Image] %s", r.Message)
 		if r.OK {
 			d.speaker.Tone(660, 80, 0.15)
-		} else if !r.Spoken {
+		} else if !r.Told {
 			d.speaker.Tone(220, 300, 0.15) // the announcement brings its own tone
 		}
 		d.session.Notice(r.Message, !r.OK)

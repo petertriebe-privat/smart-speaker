@@ -70,6 +70,9 @@ type Provider struct {
 	// Group, if set: the namespace of a tool the model loads only when it searches for it
 	// (search.go), with what it is for; "" = the tool is in every request.
 	Group func(name string) (space, about string)
+	// Confirm, if set: whether a tool changes something only the admin may, and only after a yes
+	// (confirm.go).
+	Confirm func(name string) bool
 }
 
 // Denied, if set, says why ctx.Person may not use a tool ("" = allowed); the people register
@@ -89,6 +92,8 @@ type Registry struct {
 	// Approve, if set, decides on every call before it runs, here or on another device: "" = go ahead,
 	// otherwise the output for the model. It may wait for the user (the browser's click).
 	Approve func(name string, args map[string]any, ctx Context) string
+
+	held held // calls that wait for a yes (confirm.go)
 
 	mu      sync.Mutex
 	entries []entry
@@ -178,6 +183,12 @@ func (r *Registry) Describe(ctx Context) []any {
 			if p.Channels&ctx.Channel != 0 {
 				for _, f := range p.Describe(ctx) {
 					m, ok := f.(map[string]any)
+					if ok && p.Confirm != nil && p.Confirm(fmt.Sprint(m["name"])) {
+						if denied(ctx, fmt.Sprint(m["name"]), true) != "" {
+							continue
+						}
+						m["description"] = fmt.Sprint(m["description"]) + confirmNote
+					}
 					if ok && skip(fmt.Sprint(m["name"])) || ok && found.add(p, m) {
 						continue
 					}
@@ -278,7 +289,8 @@ func (r *Registry) call(name, arguments string, ctx Context) (string, bool) {
 		if p.Channels&ctx.Channel == 0 {
 			break
 		}
-		if refused := denied(ctx, name, false); refused != "" {
+		confirm := p.Confirm != nil && p.Confirm(name)
+		if refused := denied(ctx, name, confirm); refused != "" {
 			return refused, false
 		}
 		if ctx.Record != nil {
@@ -286,6 +298,9 @@ func (r *Registry) call(name, arguments string, ctx Context) (string, bool) {
 		}
 		if refused := r.approve(name, args, ctx); refused != "" {
 			return refused, false
+		}
+		if confirm && r.Approve == nil && ctx.Channel != Console { // ctl is the owner; in the browser a click decided
+			return r.held.hold(name, args, ctx), false
 		}
 		return p.Call(name, args, ctx), true
 	}

@@ -288,7 +288,7 @@ public class PhoneService extends Service implements MqttCallbackExtended {
             CarState.status(card);
             WatchLink.get(this).status(card); // and the watch's, while a conversation it started runs
         } else if (!"web".equals(card.optString("mode"))) CarState.show(card);
-        // a notification (notify_phone, research_later): on the phone and the car's screen; a
+        // a notification (notify_phone): on the phone and the car's screen; a
         // tap opens the card. With the console in front the card shows there at once.
         if (card.optBoolean("push") && !FullscreenActivity.consoleOpen()) {
             Notices.post(this, card);

@@ -127,6 +127,8 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   can look into HA itself (logs, history, automations' traces) but not change its configuration
   *(Echo)*.
 - Many tools: those of large MCP servers are loaded by a tool search only when needed *(Echo)*.
+- All tools of Home Assistant's administration and of connected MCP servers, for the admin; what changes
+  something there waits for a spoken or written yes (in the browser: a click) *(Echo)*.
 - HA can make the assistant speak, act or start a conversation (`<slug>_announce`, `<slug>_task`,
   `<slug>_conversation`, the slug being the lower-case name, "jarvis" by default), or give it a
   hint for its initiative (`<slug>_suggestion` *(Echo)*); presence ("Wer ist zu Hause?", "Wo ist Alex?").
@@ -243,8 +245,7 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
 - The assistant visible on the TV *(Echo, Fire TV)*: a 3D hologram in the Echo ring's colours (amber at
   rest, turquoise listening, purple thinking, turquoise pulsing with its voice when speaking), with
   live captions of the conversation in the room (the assistant's newest words, about three lines, so a long
-  answer does not cover the card); the console on the Fire TV's home screen; messages the assistant sends
-  a person also as a hint on every TV that is on.
+  answer does not cover the card); the console on the Fire TV's home screen.
 - What the TV shows is context *(Echo, Fire TV)*: the card on the TV in a room and the end of the
   room's last conversation go into the next conversation there, on any of the assistant's devices (begun at
   the speaker, continued with the remote): "was steht da beim Donnerstag?" needs no new search.
@@ -269,7 +270,7 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   music, apps, alarms and timers; calls and messages after a confirmation. Music on the phone
   pauses while it talks and plays on after. Notifications from the assistant on the phone and the car's
   screen ("schick mir das aufs Handy", a tap opens the card); a long research runs in the
-  background and it comes back by itself with the result. The hologram plays along under the
+  background and its result comes as a message. The hologram plays along under the
   fingers: a violet plasma filament to each finger as in a plasma ball, it charges until it explodes, it turns with a swipe, a double tap sends
   a shockwave.
   In the car: the HUD live on the Android Auto screen, the hologram moving in its state's colour
@@ -342,9 +343,9 @@ and [devices/atoms3r/docs/architecture.md](devices/atoms3r/docs/architecture.md)
   The server agent reads every Echo's status, logs and errors for the analysis, only reading and through the
   Pi (`ssh jarvis-diag`, skill `jarvis`) *(Echo)*. The Fire TV app is built and installed on every
   stick the same way, as an update that keeps its setup.
-- Delivery: results, reminders and hints the assistant brings unasked go to the phone (Telegram or
-  WhatsApp); on a speaker only when the user names it (or, for hints, where the presence sensor
-  sees someone), a phone call only when asked or very important.
+- Delivery: what the assistant brings unasked (results, reminders, hints) goes to the phone (Telegram or
+  WhatsApp) at any time, really important matters as a phone call; a speaker or a TV only when the
+  user names it, because nobody knows which room they are in.
 - Backups of the memory in Google Drive, an error log, a self-test; tests on the devices (`jarvis
   ctl`, the M5's serial suite) and an evaluation bench for prompts and tools *(Echo)*.
 - A stuttering voice is diagnosed in the log: when GPT Live's audio stops in the middle of speech,

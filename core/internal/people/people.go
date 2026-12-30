@@ -70,9 +70,6 @@ type Register struct {
 	ownerMail      string
 	assistantPhone string
 	Channels       Channels
-	// OnMessage, if set, sees every message to a person (in its own goroutine), before it goes
-	// to the phone: e.g. a hint on the TVs that are on (#108).
-	OnMessage func(name, text string)
 
 	mu             sync.Mutex
 	list           []Person
@@ -476,9 +473,6 @@ func (r *Register) Message(person, text string) string {
 	p, ok := r.Find(person)
 	if !ok {
 		return "Error: this person is not registered."
-	}
-	if r.OnMessage != nil {
-		go r.OnMessage(p.Name, text)
 	}
 	order := r.chatOrder(p)
 	var errs []string

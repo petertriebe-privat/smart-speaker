@@ -93,10 +93,10 @@ func Decide(text string) (Verdict, error) {
 				"choices": choices([]string{"yes", "no"}, map[string]string{"yes": "it helps the user", "no": "not worth it"})},
 			{"type": "choice", "name": "when", "instructions": prompts.Text("INITIATIVE_WHEN"),
 				"choices": choices(Whens, map[string]string{
-					"now":               "urgent: say it at once at home",
+					"now":               "urgent: tell them at once",
 					"next_conversation": "in the next conversation with the user",
 					"briefing":          "in the next morning briefing",
-					"message":           "as a message to the user's phone (they are out, or it cannot wait)",
+					"message":           "as a message to the user's phone, wherever they are",
 					"later":             "not yet: look at it again tomorrow",
 					"never":             "not at all"})},
 			{"type": "choice", "name": "level", "instructions": prompts.Text("INITIATIVE_LEVEL"),
